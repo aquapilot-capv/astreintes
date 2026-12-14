@@ -1,0 +1,1 @@
+{"name":"astreintes","version":"0.1.0","type":"module","scripts":{"test":"TZ=Europe/Paris node --test tests/*.test.js"}}
