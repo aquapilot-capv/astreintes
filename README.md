@@ -2,7 +2,7 @@
 
 Remplacement du classeur `Suivi_Astreintes_V4.ods` par une application web/mobile.
 
-## État : phase 1 — moteur de règles
+## État : phases 1 (moteur), 2 (base de données) et 3 (application) terminées
 
 | Élément | Fichier |
 |---|---|
@@ -10,8 +10,16 @@ Remplacement du classeur `Suivi_Astreintes_V4.ods` par une application web/mobil
 | Tests (exemples du document « Situations types d'astreinte ») | `tests/moteur.test.js` |
 | Simulateur autonome | `demo/index.html` (généré depuis `demo/demo.template.html`) |
 
+| Schéma de la base | `supabase/migrations/001_schema.sql` |
+| Droits d'accès, déclencheurs, fériés, journal | `supabase/migrations/002_fonctions_securite.sql` |
+| Référentiel (unités, régimes, profils, horaires, sites, communes, types) | `supabase/seed/01_referentiel.sql` |
+| Agents réels (**non versionné**, données nominatives) | `supabase/seed/02_agents.local.sql` |
+| Tests des droits sur un Postgres local | `tests/sql/` |
+
 ```bash
-npm test                      # lance les tests (fuseau Europe/Paris)
+npm test                      # tests du moteur (fuseau Europe/Paris)
+tests/sql/lancer.sh "psql -U postgres"   # tests des droits sur un Postgres 15+ local (jamais en production)
+python3 scripts/generer_seed.py ref.json # régénère les seeds depuis le classeur V4
 node scripts/build-demo.mjs   # régénère demo/index.html après modification du moteur
 ```
 
@@ -29,9 +37,64 @@ node scripts/build-demo.mjs   # régénère demo/index.html après modification 
 - Fériés calculés (Pâques, Ascension, Pentecôte) ; un férié en semaine allonge la fenêtre jusqu'au jour travaillé suivant.
 - Tous les seuils sont des paramètres (`PARAMS_DEFAUT`), destinés à être stockés en base avec une date d'effet.
 
+## Base de données (phase 2)
+
+**Rôles**
+| Rôle | Peut |
+|---|---|
+| admin | tout, y compris rouvrir une semaine validée et modifier les règles |
+| encadrant | planifier, saisir, corriger et valider les semaines de **ses** unités |
+| paie | tout lire (bilans), rien modifier |
+| agent | voir ses semaines ; saisir départ/retour et un commentaire ; pas le site, le type ni le motif |
+
+**Garde-fous intégrés à la base** (impossible à contourner depuis l'interface) :
+- connexion réservée aux personnes enregistrées par un admin, adresse `@paysvoironnais.com` obligatoire ;
+- une semaine d'astreinte commence un vendredi ; un agent ne peut pas avoir deux sorties qui se chevauchent ; retour après départ, 24 h maximum ;
+- une semaine validée est figée avec l'instantané du calcul et la version des règles ; seul un admin peut la rouvrir ;
+- deux périodes de régime (classique / orange / rouge) ne peuvent pas se chevaucher ;
+- toute création, modification ou suppression est tracée dans `journal` (qui, quand, avant, après).
+
+**Installation sur Supabase**
+1. Créer le projet en région **eu-west-3 (Paris)**.
+2. Dans l'éditeur SQL, exécuter dans l'ordre : `001_schema.sql`, `002_fonctions_securite.sql`, `seed/01_referentiel.sql`.
+3. Compléter `02_agents.local.sql` (noms, emails), vérifier les homonymes signalés, puis l'exécuter.
+4. Se déclarer admin : `update personnes set role = 'admin', email = 'prenom.nom@paysvoironnais.com' where …;`
+5. Authentication : activer la connexion par lien magique (email), garder les inscriptions ouvertes (le déclencheur refuse toute adresse non enregistrée), renseigner l'URL du site.
+
+**Dépôt public** : GitHub Pages gratuit impose un dépôt public. Le `.gitignore` exclut `*.local.sql` et `.env*`. La clé « anon » de Supabase peut être publique : ce sont les règles RLS qui protègent les données. La clé « service_role » ne doit **jamais** apparaître dans le code.
+
+**Données reprises de la V4** : 4 unités, 3 régimes (prise d'astreinte du vendredi à 15h01 / 14h11 / 13h41), 4 profils × 3 régimes, périodes de régime 2026, 31 communes, 83 sites, 39 types d'intervention, 50 agents. Corrections faites au passage : chevauchement des périodes de régime au 28/08/2026 ; fériés 2026 faux dans la V4 (lundi de Pâques, Ascension, Pentecôte).
+
+## Application (phase 3)
+
+Application web statique, sans compilation ni dépendance à installer : `index.html` + `app/` + `src/moteur.js`.
+Elle s'installe sur téléphone comme une appli (menu du navigateur → « Ajouter à l'écran d'accueil »).
+
+| Écran | Pour qui | Contenu |
+|---|---|---|
+| Aujourd'hui | tous | agent d'astreinte de la semaine, « disponible » ou « en repos jusqu'à… » |
+| Planning | encadrant, admin | 17 semaines (4 passées, 12 à venir) par unité, choix de l'agent |
+| Semaine | tous (selon droits) | frise, cas déclenchés, heures de reprise, saisie des sorties, validation |
+| Mes astreintes | tous | historique personnel |
+| Bilans | encadrant, paie, admin | heures par mois, camembert des cas de repos et des types d'intervention, par unité, par agent, export CSV pour la paie |
+| Administration | admin | personnes et unités, horaires par profil et régime, calendrier canicule, règles versionnées, fériés, sites/communes/types |
+
+Fichiers :
+- `app/config.js` : adresse du projet Supabase et clé publique ;
+- `app/api.js` : **seul** fichier qui parle à Supabase ;
+- `app/main.js` : écrans ;
+- `tests/app/mock-api.js` : fausse base en mémoire pour tester l'interface sans serveur.
+
+### Réglages Supabase pour la connexion
+1. **Authentication → Emails → Templates** : dans les modèles **Magic Link** et **Confirm signup**, ajouter le code à 6 chiffres, par exemple
+   `<p>Votre code : <b>{{ .Token }}</b></p>` (le code fonctionne aussi sur un autre appareil, contrairement au lien).
+2. **Authentication → URL Configuration** : *Site URL* = adresse de l'appli (ex. `https://<compte>.github.io/<depot>/`), et l'ajouter dans *Redirect URLs*.
+3. **SMTP** : configurer un serveur d'envoi (celui de la collectivité ou un prestataire) avant la mise en service.
+
+### Mise en ligne
+- **GitHub Pages** : pousser le dépôt, puis *Settings → Pages → Deploy from a branch → main / (root)*.
+- **Cloudflare Pages** (alternative, dépôt pouvant rester privé) : *Create project → Connect to Git*, aucune commande de build, dossier de sortie `/`.
+
 ## Phases suivantes
 
-2. Base Supabase (région UE) : unités, agents, profils horaires et régimes (année / orange / canicule rouge), fériés, planning d'astreinte, paramètres versionnés, sorties. Accès par rôle (encadrant, agent, paie, admin).
-3. Application mobile (PWA) : saisie des sorties par l'encadrant, départ/retour par l'agent, tableau « qui est en repos et jusqu'à quand ».
-4. Bilans et graphiques, export pour le paiement des heures.
 5. Extensions : heures supplémentaires hors astreinte, reprise de l'historique de la V4.
