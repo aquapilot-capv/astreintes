@@ -11,6 +11,8 @@ const fmtH = (h) => { const m = Math.round((h || 0) * 60); return `${Math.floor(
 const isoLocal = (d) => new Date(d).toLocaleString('sv-SE').slice(0, 16).replace(' ', 'T');
 const hm = (t) => (t || '').slice(0, 5);
 const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+const NIV = { encadrant: 'Encadrant d’astreinte', technique: 'Astreinte technique' };
+const NIV_COURT = { encadrant: 'encadrant', technique: 'technique' };
 const ROLES = { admin: 'Administrateur', encadrant: 'Encadrant', paie: 'Paie / RH', agent: 'Agent' };
 
 function toast(msg, err = false) {
@@ -61,7 +63,8 @@ function horairesPour(p) {
   return (d) => {
     if (p?.prise_poste_specifique) return { debut: hm(p.prise_poste_specifique), fin: hm(p.fin_poste_specifique) };
     const h = E.ref.horaires_profil.find((x) => x.profil_id === p?.profil_id && x.regime_id === regimeDe(d)?.id);
-    return h ? { debut: hm(h.prise_poste), fin: hm(h.fin_poste) } : { debut: '07:50', fin: '16:30' };
+    return h ? { debut: hm(h.prise_poste), fin: hm(h.fin_poste), pauseDebut: h.pause_debut ? hm(h.pause_debut) : null, pauseFin: h.pause_fin ? hm(h.pause_fin) : null }
+      : { debut: '07:50', fin: '16:30' };
   };
 }
 const reglesPour = (semaine) => E.ref.regles_versions.find((r) => r.date_effet <= semaine) || E.ref.regles_versions.at(-1);
@@ -73,7 +76,7 @@ function calculer(a, inters) {
     semaineDebut: a.semaine_debut,
     horaires: horairesPour(p),
     priseAstreinte: (v) => hm(regimeDe(v)?.prise_astreinte_vendredi) || horairesPour(p)(v).fin,
-    interventions: inters.map((i) => ({ debut: new Date(i.depart), fin: new Date(i.retour), id: i.id, type_id: i.type_id })),
+    interventions: inters.filter((i) => i.retour).map((i) => ({ debut: new Date(i.depart), fin: new Date(i.retour), id: i.id, type_id: i.type_id })),
     feries: E.ref.feries,
     params: regles?.params,
   });
@@ -97,7 +100,7 @@ function reposEnCours(r, now = new Date()) {
 
 function frise(r) {
   const nd = r.params.nuitDebut, nf = r.params.nuitFin;
-  return r.fenetres.map((f) => {
+  return r.fenetres.filter((f) => f.type !== 'pause' || f.interventions.length).map((f) => {
     const t0 = +f.debut, t1 = Math.max(+f.fin, +f.reprise), span = t1 - t0 || 1;
     const pct = (a, b) => `left:${((Math.max(a, t0) - t0) / span * 100).toFixed(2)}%;width:${((Math.min(b, t1) - Math.max(a, t0)) / span * 100).toFixed(2)}%`;
     let nuits = '';
@@ -109,7 +112,8 @@ function frise(r) {
     const retard = f.reprise > f.fin ? `<s style="${pct(+f.fin, +f.reprise)}"></s>` : '';
     const badge = !f.interventions.length ? '<span class="badge b-gris">aucune sortie</span>'
       : f.cas ? `<span class="badge b-cas">${esc(f.cas.libelle.split(' — ')[0])} · ${f.dureeRepos} h</span>` : '<span class="badge b-ok">reprise normale</span>';
-    const titre = f.type === 'weekend' ? 'Week-end' : `Nuit du ${f.debut.toLocaleDateString('fr-FR', { weekday: 'long' })}`;
+    const jourNom = f.debut.toLocaleDateString('fr-FR', { weekday: 'long' });
+    const titre = f.type === 'weekend' ? 'Week-end' : f.type === 'pause' ? `Pause déjeuner du ${jourNom}` : `Nuit du ${jourNom}`;
     return `<div class="row"><div class="lab"><b>${esc(titre)}${f.ferie ? ' · férié' : ''}</b><span>${esc(fmt(f.debut))} → ${esc(fmt(f.fin))}</span></div>
       <div class="bar">${nuits}${retard}${sorties}</div>
       <div class="res">${badge}<div>Reprise : <b>${esc(fmt(f.reprise))}</b></div></div></div>`;
@@ -160,27 +164,82 @@ function vueMotDePasse() {
 }
 
 // ---------------------------------------------------------------- vues : accueil
+const dureeDepuis = (d) => (Date.now() - new Date(d)) / 36e5;
+async function noterRetour(id, commentaire) {
+  const patch = { retour: new Date().toISOString() };
+  if (commentaire) patch.commentaire_agent = commentaire;
+  return tenter(() => api.maj('interventions', { id }, patch), 'Heure de retour enregistrée.');
+}
+
 async function vueAccueil() {
   const now = new Date(), v = vendrediDe(now);
   const semaines = [M.ymd(M.ajouterJours(v, -7)), M.ymd(v)];
   let as = await api.liste('astreintes', { in: { semaine_debut: semaines } });
   if (role() === 'agent') as = as.filter((a) => a.personne_id === E.moi.id);
   const inters = as.length ? await api.liste('interventions', { in: { astreinte_id: as.map((a) => a.id) } }) : [];
+  const seuil = reglesPour(semaines[1])?.params?.alerteRetourHeures ?? M.PARAMS_DEFAUT.alerteRetourHeures;
+  const ouvertes = inters.filter((i) => !i.retour);
+
+  // Mon astreinte en cours : départ / retour en un geste
+  const miennes = as.filter((a) => a.personne_id === E.moi.id && a.statut !== 'validee'
+    && (a.semaine_debut === semaines[1] || ouvertes.some((i) => i.astreinte_id === a.id)));
+  const blocMoi = miennes.map((a) => {
+    const o = ouvertes.find((i) => i.astreinte_id === a.id);
+    const enc = a.niveau === 'encadrant';
+    return o ? `<section class="carte" style="border:2px solid var(--acc)"><h2>${enc ? 'Gestion en cours' : 'Sortie en cours'}</h2>
+        <div class="statut-repos repos">Partie le ${esc(fmt(o.depart))} · depuis ${esc(fmtH(dureeDepuis(o.depart)))}</div>
+        <label class="f">Commentaire (facultatif)<textarea id="com-${o.id}">${esc(o.commentaire_agent || '')}</textarea></label>
+        <p><button class="pri" data-rentre="${o.id}" style="font-size:18px;min-height:56px">${enc ? 'J’ai terminé' : 'Je suis rentré(e) chez moi'}</button></p></section>`
+      : `<section class="carte"><h2>${esc(NIV[a.niveau || 'technique'])} — ${esc(nomU(a.unite_id))}</h2>
+        <label class="f">Commentaire (facultatif)<input id="com-part-${a.id}" placeholder="ex. appel supervision, PR Volouise"></label>
+        <p><button class="pri" data-part="${a.id}" style="font-size:18px;min-height:56px">${enc ? 'Je commence une gestion d’intervention' : 'Je pars en intervention'}</button></p>
+        <p class="mute petit">${enc ? 'À utiliser quand la gestion à distance (téléphone, supervision, coordination) devient longue ou contraignante. L’heure de début est notée maintenant.' : 'L’heure de départ est notée maintenant. Vous noterez l’heure de retour en rentrant.'}</p></section>`;
+  }).join('');
+
+  // Sorties en cours des agents que je gère
+  const aSurveiller = ouvertes.map((i) => ({ i, a: as.find((x) => x.id === i.astreinte_id) }))
+    .filter(({ a }) => a && a.personne_id !== E.moi.id && peutGerer(a.unite_id))
+    .sort((x, y) => new Date(x.i.depart) - new Date(y.i.depart));
+  const blocSurv = aSurveiller.length ? `<section class="carte"><h2>Sorties en cours</h2>
+    ${aSurveiller.map(({ i, a }) => { const h = dureeDepuis(i.depart), alerte = h >= seuil;
+      return `<div class="sortie"${alerte ? ' style="background:color-mix(in srgb,var(--acc) 12%,transparent);padding:10px;border-radius:6px"' : ''}><div>
+        <b>${esc(nomP(a.personne_id))}</b> — ${esc(nomU(a.unite_id))} · depuis le ${esc(fmt(i.depart))} (${esc(fmtH(h))})
+        ${alerte ? `<div style="color:var(--acc);font-weight:500">Pas d’heure de retour depuis plus de ${seuil} h : appelez l’agent pour vous assurer qu’il est bien rentré, puis notez l’heure.</div>` : ''}
+        ${i.commentaire_agent ? `<div class="mute petit">${esc(i.commentaire_agent)}</div>` : ''}</div>
+        <div class="act"><button data-rentre="${i.id}">Noter le retour maintenant</button><a class="btn" href="#/semaine/${a.id}">Ouvrir</a></div></div>`; }).join('')}
+    </section>` : '';
+
   const cartes = as.map((a) => {
     const r = calculer(a, inters.filter((i) => i.astreinte_id === a.id));
     const rep = reposEnCours(r, now);
     const courante = a.semaine_debut === semaines[1];
     if (!courante && !rep) return '';
+    const enSortie = ouvertes.some((i) => i.astreinte_id === a.id);
     return `<a class="carte" style="display:block;text-decoration:none" href="#/semaine/${a.id}">
-      <div class="mute petit">${esc(nomU(a.unite_id))} · semaine du ${esc(fmtJ(a.semaine_debut))}</div>
+      <div class="mute petit">${esc(nomU(a.unite_id))} · ${esc(NIV[a.niveau || 'technique'])} · semaine du ${esc(fmtJ(a.semaine_debut))}</div>
       <h2 style="margin:2px 0">${esc(nomP(a.personne_id))}</h2>
-      <div class="statut-repos ${rep ? 'repos' : ''}">${rep ? `En repos jusqu’à ${esc(fmt(rep.reprise))}` : 'Disponible'}</div>
+      <div class="statut-repos ${rep || enSortie ? 'repos' : ''}">${enSortie ? 'En intervention' : rep ? `En repos jusqu’à ${esc(fmt(rep.reprise))}` : 'Disponible'}</div>
       <div class="mute petit">${r.totaux.nbSorties} sortie(s) · ${esc(fmtH(r.totaux.heures))} · ${a.statut === 'validee' ? 'semaine validée' : 'en cours'}</div></a>`;
   }).join('');
   const mesFutures = (await api.liste('astreintes', { eq: { personne_id: E.moi.id }, gte: { semaine_debut: semaines[1] }, order: 'semaine_debut' })).slice(0, 6);
-  $('#vue').innerHTML = `<h1>Aujourd’hui</h1><p class="mute">Semaine d’astreinte du ${esc(fmtJ(v))} au ${esc(fmtJ(M.ajouterJours(v, 7)))}.</p>
+  $('#vue').innerHTML = `<h1>Aujourd’hui</h1><p class="mute">Semaine d’astreinte du ${esc(fmtJ(v))} au ${esc(fmtJ(M.ajouterJours(v, 7)))}</p>
+    ${blocMoi}${blocSurv}
     <div class="grille">${cartes || '<div class="carte mute">Aucune astreinte planifiée cette semaine dans vos unités.</div>'}</div>
-    ${mesFutures.length ? `<div class="carte"><h2>Mes prochaines astreintes</h2>${mesFutures.map((a) => `<div><a href="#/semaine/${a.id}">${esc(fmtJ(a.semaine_debut))} — ${esc(nomU(a.unite_id))}</a></div>`).join('')}</div>` : ''}`;
+    ${mesFutures.length ? `<div class="carte"><h2>Mes prochaines astreintes</h2>${mesFutures.map((a) => `<div><a href="#/semaine/${a.id}">${esc(fmtJ(a.semaine_debut))} — ${esc(nomU(a.unite_id))} (${esc(NIV_COURT[a.niveau || 'technique'])})</a></div>`).join('')}</div>` : ''}`;
+  for (const b of document.querySelectorAll('[data-part]')) b.onclick = async () => {
+    b.disabled = true;
+    const com = $(`#com-part-${b.dataset.part}`)?.value.trim() || null;
+    if (await tenter(() => api.inserer('interventions', { astreinte_id: b.dataset.part, depart: new Date().toISOString(), retour: null, commentaire_agent: com }), 'Départ enregistré. Bonne intervention.')) vueAccueil();
+    else b.disabled = false;
+  };
+  for (const b of document.querySelectorAll('[data-rentre]')) b.onclick = async () => {
+    b.disabled = true;
+    const com = $(`#com-${b.dataset.rentre}`)?.value.trim();
+    if (await noterRetour(b.dataset.rentre, com)) vueAccueil(); else b.disabled = false;
+  };
+  // rafraîchissement automatique de l'accueil (alertes de retour)
+  clearTimeout(E.rafraich);
+  E.rafraich = setTimeout(() => { if ((location.hash || '#/').split('?')[0] === '#/' || location.hash === '') vueAccueil(); }, 60000);
 }
 
 // ---------------------------------------------------------------- vues : planning
@@ -191,20 +250,36 @@ async function vuePlanning(params) {
   const v = vendrediDe(new Date());
   const semaines = Array.from({ length: 17 }, (_, i) => M.ymd(M.ajouterJours(v, 7 * (i - 4))));
   const as = await api.liste('astreintes', { eq: { unite_id: uid }, gte: { semaine_debut: semaines[0] }, lte: { semaine_debut: semaines.at(-1) } });
-  const agents = E.affect.filter((a) => a.unite_id === uid && a.fait_astreinte).map((a) => E.personnes.get(a.personne_id)).filter((p) => p?.actif)
-    .sort((a, b) => a.prenom.localeCompare(b.prenom));
-  const opts = (sel) => `<option value="">— personne —</option>` + agents.map((p) => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(nomP(p.id))}</option>`).join('');
+  const agentsNiv = (niv) => E.affect.filter((a) => a.unite_id === uid && a.fait_astreinte && (a.niveau || 'technique') === niv)
+    .map((a) => E.personnes.get(a.personne_id)).filter((p) => p?.actif).sort((a, b) => a.prenom.localeCompare(b.prenom));
+  const unite = E.ref.unites.find((u) => u.id === uid);
+  const NB = { encadrant: unite?.nb_encadrants ?? 1, technique: unite?.nb_techniques ?? 1 };
+  const niveaux = ['encadrant', 'technique'].filter((n) => NB[n] > 0 || as.some((x) => x.niveau === n));
+  const opts = (liste, sel, pris) => `<option value="">— personne —</option>` + liste.map((p) =>
+    `<option value="${p.id}" ${p.id === sel ? 'selected' : ''} ${pris.includes(p.id) && p.id !== sel ? 'disabled' : ''}>${esc(nomP(p.id))}</option>`).join('')
+    + (sel && !liste.some((p) => p.id === sel) ? `<option value="${sel}" selected>${esc(nomP(sel))}</option>` : '');
+  const nbSel = (k, val) => `<label class="f" style="flex:0 0 220px">${k === 'nb_encadrants' ? 'Encadrants d’astreinte' : 'Agents d’astreinte technique'} par semaine<select data-nb="${k}">${[0, 1, 2, 3, 4].map((n) => `<option ${n === val ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
   $('#vue').innerHTML = `<h1>Planning d’astreinte</h1>
     <div class="onglets">${us.map((u) => `<a href="#/planning?u=${u.id}" class="${u.id === uid ? 'on' : ''}">${esc(u.nom)}</a>`).join('')}</div>
-    <div class="carte scroll"><table class="stack"><thead><tr><th>Semaine</th><th>Agent d’astreinte</th><th>État</th><th></th></tr></thead><tbody>
+    ${estAdmin() ? `<div class="ligne carte">${nbSel('nb_encadrants', NB.encadrant)}${nbSel('nb_techniques', NB.technique)}</div>` : ''}
+    <div class="carte scroll"><table class="stack"><thead><tr><th>Semaine</th>${niveaux.map((n) => `<th>${NIV[n]}</th>`).join('')}<th>État</th><th></th></tr></thead><tbody>
     ${semaines.map((s) => {
-      const a = as.find((x) => x.semaine_debut === s);
-      const verrou = a?.statut === 'validee';
+      const liste = as.filter((x) => x.semaine_debut === s);
+      const pris = liste.map((x) => x.personne_id);
+      const cellule = (niv) => {
+        const deCeNiveau = liste.filter((x) => (x.niveau || 'technique') === niv).sort((x, y) => nomP(x.personne_id).localeCompare(nomP(y.personne_id)));
+        const places = Array.from({ length: Math.max(NB[niv], deCeNiveau.length) }, (_, k) => deCeNiveau[k] || null);
+        return `<td><div class="ligne" style="gap:6px">${places.map((a, k) => `<select data-s="${s}" data-n="${niv}" data-a="${a?.id || ''}" ${a?.statut === 'validee' ? 'disabled' : ''} aria-label="${NIV[niv]} ${k + 1} semaine du ${esc(s)}">${opts(agentsNiv(niv), a?.personne_id, pris)}</select>`).join('') || '<span class="mute">—</span>'}</div></td>`;
+      };
+      const toutes = liste.length && liste.every((x) => x.statut === 'validee');
       return `<tr${s === M.ymd(v) ? ' style="background:var(--rest)"' : ''}><td>${esc(fmtJ(s))} → ${esc(fmtJ(M.ajouterJours(M.parseLocal(s), 7)))}</td>
-        <td><select data-s="${s}" data-a="${a?.id || ''}" ${verrou ? 'disabled' : ''} aria-label="Agent semaine du ${esc(s)}">${opts(a?.personne_id)}</select></td>
-        <td>${a ? (verrou ? '<span class="badge b-val">validée</span>' : '<span class="badge b-gris">planifiée</span>') : ''}</td>
-        <td>${a ? `<a class="btn" href="#/semaine/${a.id}">Ouvrir</a>` : ''}</td></tr>`;
+        ${niveaux.map(cellule).join('')}
+        <td>${liste.length ? (toutes ? '<span class="badge b-val">validée</span>' : liste.some((x) => x.statut === 'validee') ? '<span class="badge b-gris">en partie validée</span>' : '<span class="badge b-gris">planifiée</span>') : ''}</td>
+        <td><div class="ligne" style="gap:6px">${liste.map((a) => `<a class="btn" href="#/semaine/${a.id}">${liste.length > 1 ? esc(E.personnes.get(a.personne_id)?.prenom || 'Ouvrir') : 'Ouvrir'}</a>`).join('')}</div></td></tr>`;
     }).join('')}</tbody></table></div>`;
+  for (const sel of document.querySelectorAll('select[data-nb]')) sel.onchange = async () => {
+    if (await tenter(() => api.maj('unites', { id: uid }, { [sel.dataset.nb]: Number(sel.value) }), 'Enregistré.')) { E.ref.unites = (await api.liste('unites')).sort((a, b) => a.id - b.id); vuePlanning(params); }
+  };
   // Validation groupée des semaines terminées de l'unité
   const limite = M.ymd(M.ajouterJours(v, -7));   // semaines dont le vendredi de fin est passé
   const aValider = await api.liste('astreintes', { eq: { unite_id: uid, statut: 'planifiee' }, lte: { semaine_debut: limite } });
@@ -219,13 +294,15 @@ async function vuePlanning(params) {
       const inters = await api.liste('interventions', { in: { astreinte_id: aValider.map((a) => a.id) } });
       let ok = 0; const refus = [];
       for (const a of aValider) {
-        const r = calculer(a, inters.filter((i) => i.astreinte_id === a.id));
+        const lesSiennes = inters.filter((i) => i.astreinte_id === a.id);
+        if (lesSiennes.some((i) => !i.retour)) { refus.push(a); continue; }
+        const r = calculer(a, lesSiennes);
         const err = r.anomalies.filter((x) => x.niveau === 'erreur');
         if (err.length) { refus.push(a); continue; }
         if (await tenter(() => api.maj('astreintes', { id: a.id }, { statut: 'validee', resultat: JSON.parse(JSON.stringify(instantane(r))), regles_id: r.reglesId }))) ok++;
       }
       toast(`${ok} semaine(s) validée(s).`);
-      $('#valres').innerHTML = refus.length ? `<p>À corriger avant validation (sortie en dehors des périodes d’astreinte) :</p><ul>${refus.map((a) => `<li><a href="#/semaine/${a.id}">${esc(nomP(a.personne_id))} — semaine du ${esc(fmtJ(a.semaine_debut))}</a></li>`).join('')}</ul>` : '';
+      $('#valres').innerHTML = refus.length ? `<p>À corriger avant validation (sortie en dehors des périodes d’astreinte, ou sortie sans heure de retour) :</p><ul>${refus.map((a) => `<li><a href="#/semaine/${a.id}">${esc(nomP(a.personne_id))} — semaine du ${esc(fmtJ(a.semaine_debut))}</a></li>`).join('')}</ul>` : '';
       b.textContent = 'Terminé';
     };
   }
@@ -238,7 +315,7 @@ async function vuePlanning(params) {
         if (n.length) { toast('Des sorties sont saisies sur cette semaine : supprimez-les d’abord.', true); return vuePlanning(params); }
         ok = await tenter(() => api.suppr('astreintes', { id }), 'Semaine libérée.');
       } else if (id) ok = await tenter(() => api.maj('astreintes', { id }, { personne_id: pid }), 'Planning mis à jour.');
-      else if (pid) ok = await tenter(() => api.inserer('astreintes', { personne_id: pid, unite_id: uid, semaine_debut: sel.dataset.s }), 'Astreinte planifiée.');
+      else if (pid) ok = await tenter(() => api.inserer('astreintes', { personne_id: pid, unite_id: uid, semaine_debut: sel.dataset.s, niveau: sel.dataset.n }), 'Astreinte planifiée.');
       vuePlanning(params);
     };
   }
@@ -261,7 +338,8 @@ async function vueSemaine(id) {
 
   $('#vue').innerHTML = `
     <div class="mute">${esc(nomU(a.unite_id))} · semaine du ${esc(fmtJ(a.semaine_debut))} au ${esc(fmtJ(M.ajouterJours(M.parseLocal(a.semaine_debut), 7)))}</div>
-    <h1>${esc(nomP(a.personne_id))} ${a.statut === 'validee' ? '<span class="badge b-val">validée</span>' : ''}</h1>
+    <h1>${esc(nomP(a.personne_id))} <span class="badge b-gris">${esc(NIV[a.niveau || 'technique'])}</span> ${a.statut === 'validee' ? '<span class="badge b-val">validée</span>' : ''}</h1>
+    ${a.niveau === 'encadrant' ? '<p class="mute petit">Encadrant d’astreinte : notez ici les périodes de gestion (téléphone, supervision, coordination) quand elles deviennent longues ou contraignantes. Elles comptent pour les repos et le paiement comme une sortie.</p>' : ''}
     ${rep ? `<div class="statut-repos repos">En repos obligatoire jusqu’à ${esc(fmt(rep.reprise))}</div>` : ''}
     ${a.statut === 'validee' ? `<p class="mute petit">Validée par ${esc(nomP(a.valide_par))} le ${esc(fmt(a.valide_le))}</p>` : ''}
     <section class="carte">${frise(r)}</section>
@@ -271,27 +349,30 @@ async function vueSemaine(id) {
       ${peutSaisir ? '<button class="pri" id="ajout" style="flex:none">Ajouter une sortie</button>' : ''}</div>
       <div id="form"></div>
       ${inters.map((i, n) => `<div class="sortie"><div>
-          <b>${n + 1}. ${esc(fmt(i.depart))} → ${esc(fmt(i.retour))}</b> <span class="mute">(${esc(fmtH((new Date(i.retour) - new Date(i.depart)) / 36e5))})</span>
+          <b>${n + 1}. ${esc(fmt(i.depart))} → ${i.retour ? esc(fmt(i.retour)) : '<span style="color:var(--acc)">en cours</span>'}</b> <span class="mute">(${esc(fmtH(((i.retour ? new Date(i.retour) : new Date()) - new Date(i.depart)) / 36e5))}${i.retour ? '' : ' à ce jour'})</span>
           <div>${esc([nomType(i.type_id), nomSite(i), nomCommune(i.commune_id)].filter(Boolean).join(' · ') || 'Site et motif à compléter par l’encadrant')}</div>
           ${i.motif ? `<div class="mute">${esc(i.motif)}</div>` : ''}
           ${i.commentaire_agent ? `<div class="mute petit">Agent : ${esc(i.commentaire_agent)}</div>` : ''}</div>
-        <div class="act">${peutSaisir ? `<button data-edit="${i.id}" aria-label="Modifier la sortie ${n + 1}">Modifier</button>${gere || i.saisi_par === E.moi.id ? `<button class="dang" data-del="${i.id}" aria-label="Supprimer la sortie ${n + 1}">✕</button>` : ''}` : ''}</div></div>`).join('') || '<p class="mute">Aucune sortie.</p>'}
+        <div class="act">${peutSaisir && !i.retour ? `<button class="pri" data-ret="${i.id}">Noter le retour</button>` : ''}${peutSaisir ? `<button data-edit="${i.id}" aria-label="Modifier la sortie ${n + 1}">Modifier</button>${gere || i.saisi_par === E.moi.id ? `<button class="dang" data-del="${i.id}" aria-label="Supprimer la sortie ${n + 1}">✕</button>` : ''}` : ''}</div></div>`).join('') || '<p class="mute">Aucune sortie.</p>'}
     </section>
     <div class="ligne">
-      ${gere && a.statut !== 'validee' ? `<button class="pri" id="valider" ${erreurs.length ? 'disabled' : ''}>Valider la semaine</button>` : ''}
+      ${gere && a.statut !== 'validee' ? `<button class="pri" id="valider" ${erreurs.length || inters.some((i) => !i.retour) ? 'disabled' : ''}>Valider la semaine</button>` : ''}
       ${estAdmin() && a.statut === 'validee' ? '<button id="rouvrir">Rouvrir la semaine</button>' : ''}
       ${gere ? `<a class="btn" href="#/planning?u=${a.unite_id}">Retour au planning</a>` : ''}
     </div>
-    ${erreurs.length && gere ? '<p class="mute petit">Corrigez les erreurs avant de valider.</p>' : ''}`;
+    ${erreurs.length && gere ? '<p class="mute petit">Corrigez les erreurs avant de valider.</p>' : ''}
+    ${inters.some((i) => !i.retour) && gere ? '<p class="mute petit">Une sortie est en cours : notez l’heure de retour avant de valider.</p>' : ''}`;
 
   const formulaire = (i = null) => {
     const defDep = i ? isoLocal(i.depart) : isoLocal(M.aHeure(M.ajouterJours(M.parseLocal(a.semaine_debut), 3), 22));
-    const defRet = i ? isoLocal(i.retour) : isoLocal(M.aHeure(M.ajouterJours(M.parseLocal(a.semaine_debut), 4), 0));
+    const defRet = i?.retour ? isoLocal(i.retour) : i ? '' : isoLocal(M.aHeure(M.ajouterJours(M.parseLocal(a.semaine_debut), 4), 0));
+    const ouverte = i && !i.retour;
     const typesG = ['abonne', 'technique'].map((c) => `<optgroup label="${c === 'abonne' ? 'Abonnés' : 'Technique'}">${E.ref.types_intervention.filter((t) => t.categorie === c && t.actif).map((t) => `<option value="${t.id}" ${i?.type_id === t.id ? 'selected' : ''}>${esc(t.libelle)}</option>`).join('')}</optgroup>`).join('');
     $('#form').innerHTML = `<form id="fs" class="carte" style="background:var(--rest)">
       <h3>${i ? 'Modifier la sortie' : 'Nouvelle sortie'}</h3>
       <div class="ligne"><label class="f">Départ du domicile<input type="datetime-local" id="dep" value="${defDep}" required></label>
-      <label class="f">Retour au domicile<input type="datetime-local" id="ret" value="${defRet}" required></label></div>
+      <label class="f">Retour au domicile<input type="datetime-local" id="ret" value="${defRet}" ${ouverte ? 'disabled' : 'required'}></label></div>
+      <label class="c" style="margin-top:8px"><input type="checkbox" id="encours" ${ouverte ? 'checked' : ''}> Retour pas encore connu (sortie en cours)</label>
       ${gere ? `<div class="ligne" style="margin-top:10px"><label class="f">Commune<select id="com"><option value=""></option>${E.ref.communes.map((c) => `<option value="${c.id}" ${i?.commune_id === c.id ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}</select></label>
         <label class="f">Site / ouvrage<select id="site"><option value=""></option>${E.ref.sites.filter((s) => s.actif).map((s) => `<option value="${s.id}" ${i?.site_id === s.id ? 'selected' : ''}>${esc(s.nom)}</option>`).join('')}</select></label>
         <label class="f">Autre lieu<input id="libre" value="${esc(i?.site_libre || '')}" placeholder="adresse, abonné…"></label></div>
@@ -302,7 +383,7 @@ async function vueSemaine(id) {
     $('#annul').onclick = () => ($('#form').innerHTML = '');
     $('#fs').onsubmit = async (e) => {
       e.preventDefault();
-      const ligne = { depart: new Date($('#dep').value).toISOString(), retour: new Date($('#ret').value).toISOString() };
+      const ligne = { depart: new Date($('#dep').value).toISOString(), retour: $('#encours').checked || !$('#ret').value ? null : new Date($('#ret').value).toISOString() };
       if (!gere || sienne) ligne.commentaire_agent = $('#comag').value.trim() || null;
       if (gere) Object.assign(ligne, { commune_id: Number($('#com').value) || null, site_id: Number($('#site').value) || null,
         site_libre: $('#libre').value.trim() || null, type_id: Number($('#type').value) || null, motif: $('#motif').value.trim() || null });
@@ -310,10 +391,12 @@ async function vueSemaine(id) {
         : await tenter(() => api.inserer('interventions', { ...ligne, astreinte_id: a.id }), 'Sortie ajoutée.');
       if (ok) vueSemaine(id);
     };
+    $('#encours').onchange = () => { $('#ret').disabled = $('#encours').checked; $('#ret').required = !$('#encours').checked; if (!$('#encours').checked && !$('#ret').value) $('#ret').value = isoLocal(new Date()); };
     $('#dep').focus();
   };
   $('#ajout')?.addEventListener('click', () => formulaire());
   for (const b of document.querySelectorAll('[data-edit]')) b.onclick = () => formulaire(inters.find((i) => i.id === b.dataset.edit));
+  for (const b of document.querySelectorAll('[data-ret]')) b.onclick = async () => { b.disabled = true; if (await noterRetour(b.dataset.ret)) vueSemaine(id); else b.disabled = false; };
   for (const b of document.querySelectorAll('[data-del]')) b.onclick = async () => {
     if (b.dataset.conf !== '1') { b.dataset.conf = '1'; b.textContent = 'Confirmer ?'; return; }
     if (await tenter(() => api.suppr('interventions', { id: b.dataset.del }), 'Sortie supprimée.')) vueSemaine(id);
@@ -331,8 +414,8 @@ async function vueSemaine(id) {
 // ---------------------------------------------------------------- vues : mes astreintes
 async function vueMes() {
   const as = await api.liste('astreintes', { eq: { personne_id: E.moi.id }, order: 'semaine_debut', desc: true });
-  $('#vue').innerHTML = `<h1>Mes astreintes</h1><div class="carte scroll"><table class="stack"><thead><tr><th>Semaine</th><th>Unité</th><th>État</th><th class="n">Sorties</th><th class="n">Repos</th></tr></thead><tbody>
-    ${as.map((a) => `<tr class="clic" data-go="${a.id}"><td><a href="#/semaine/${a.id}">${esc(fmtJ(a.semaine_debut))}</a></td><td>${esc(nomU(a.unite_id))}</td>
+  $('#vue').innerHTML = `<h1>Mes astreintes</h1><div class="carte scroll"><table class="stack"><thead><tr><th>Semaine</th><th>Unité</th><th>Niveau</th><th>État</th><th class="n">Sorties</th><th class="n">Repos</th></tr></thead><tbody>
+    ${as.map((a) => `<tr class="clic" data-go="${a.id}"><td><a href="#/semaine/${a.id}">${esc(fmtJ(a.semaine_debut))}</a></td><td>${esc(nomU(a.unite_id))}</td><td>${esc(NIV_COURT[a.niveau || 'technique'])}</td>
       <td>${a.statut === 'validee' ? '<span class="badge b-val">validée</span>' : '<span class="badge b-gris">en cours</span>'}</td>
       <td class="n">${a.resultat?.totaux?.nbSorties ?? ''}</td><td class="n">${a.resultat?.totaux?.nbRepos ?? ''}</td></tr>`).join('') || '<tr><td colspan="5" class="mute">Aucune astreinte.</td></tr>'}
     </tbody></table></div>`;
@@ -364,9 +447,10 @@ function barresEmpilees(lignes, cles) {
 async function vueBilans(params) {
   const annee = Number(params.get('a')) || new Date().getFullYear();
   const uSel = Number(params.get('u')) || 0;
+  const nSel = params.get('n') || '';
   const us = unitesVisibles();
   let as = await api.liste('astreintes', { eq: { statut: 'validee' }, gte: { semaine_debut: `${annee - 1}-12-25` }, lte: { semaine_debut: `${annee}-12-31` } });
-  as = as.filter((a) => (uSel ? a.unite_id === uSel : us.some((u) => u.id === a.unite_id)));
+  as = as.filter((a) => (uSel ? a.unite_id === uSel : us.some((u) => u.id === a.unite_id)) && (!nSel || (a.niveau || 'technique') === nSel));
   const zero = () => ({ jour: 0, nuit: 0, dimFerie: 0, sorties: 0, repos: 0 });
   const parMois = MOIS.map((m) => ({ label: m, ...zero() }));
   const parAgent = new Map(), parUnite = new Map(), parType = new Map(), cas = { CAS_1: 0, CAS_2: 0, CAS_3: 0, CAS_4: 0, sans: 0 };
@@ -381,8 +465,9 @@ async function vueBilans(params) {
       parAgent.set(a.personne_id, ag); parUnite.set(a.unite_id, un);
       const tl = E.ref.types_intervention.find((t) => t.id === i.type_id)?.libelle || 'Non renseigné';
       parType.set(tl, (parType.get(tl) || 0) + 1);
-      const cle = `${a.personne_id}|${a.unite_id}|${d.getMonth()}`;
-      const c = lignesCsv.get(cle) || { p: a.personne_id, u: a.unite_id, m: d.getMonth(), ...zero() };
+      const niv = a.niveau || 'technique';
+      const cle = `${a.personne_id}|${a.unite_id}|${niv}|${d.getMonth()}`;
+      const c = lignesCsv.get(cle) || { p: a.personne_id, u: a.unite_id, n: niv, m: d.getMonth(), ...zero() };
       c.sorties++; for (const k of ['jour', 'nuit', 'dimFerie']) c[k] += i.ventilation[k]; lignesCsv.set(cle, c);
     }
     for (const f of res.fenetres || []) {
@@ -396,6 +481,7 @@ async function vueBilans(params) {
   const pal = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', '#3d6fb6', '#7a5cc9', '#2e9e8f', '#b3872e'];
   $('#vue').innerHTML = `<h1>Bilans ${annee}</h1>
     <div class="ligne carte"><label class="f">Année<select id="an">${[annee + 1, annee, annee - 1, annee - 2].map((y) => `<option ${y === annee ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+      <label class="f">Niveau<select id="niv"><option value="">Tous niveaux</option>${Object.entries(NIV).map(([k, l]) => `<option value="${k}" ${k === nSel ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f">Unité<select id="un"><option value="0">Toutes mes unités</option>${us.map((u) => `<option value="${u.id}" ${u.id === uSel ? 'selected' : ''}>${esc(u.nom)}</option>`).join('')}</select></label>
       <button id="csv" class="pri">Exporter pour la paie (CSV)</button></div>
     <p class="mute petit">Calculé à partir des semaines validées (${as.length}).</p>
@@ -410,13 +496,14 @@ async function vueBilans(params) {
     <section class="carte scroll"><h2>Par agent</h2><table class="stack"><thead><tr><th>Agent</th><th class="n">Sorties</th><th class="n">Jour</th><th class="n">Nuit</th><th class="n">Dim./férié</th><th class="n">Repos</th></tr></thead><tbody>
       ${[...parAgent.entries()].sort((a, b) => b[1].sorties - a[1].sorties).map(([p, v]) => `<tr><td>${esc(nomP(p))}</td><td class="n">${v.sorties}</td><td class="n">${fmtH(v.jour)}</td><td class="n">${fmtH(v.nuit)}</td><td class="n">${fmtH(v.dimFerie)}</td><td class="n">${v.repos}</td></tr>`).join('') || '<tr><td colspan="6" class="mute">Aucune semaine validée.</td></tr>'}
     </tbody></table></section>`;
-  const go = () => (location.hash = `#/bilans?a=${$('#an').value}&u=${$('#un').value}`);
+  const go = () => (location.hash = `#/bilans?a=${$('#an').value}&u=${$('#un').value}&n=${$('#niv').value}`);
+  $('#niv').onchange = go;
   $('#an').onchange = go; $('#un').onchange = go;
   $('#csv').onclick = () => {
     const dec = (h) => (Math.round(h * 100) / 100).toString().replace('.', ',');
-    const rows = [['Agent', 'Unité', 'Mois', 'Sorties', 'Heures jour', 'Heures nuit', 'Heures dimanche/férié'].join(';')]
+    const rows = [['Agent', 'Unité', 'Niveau', 'Mois', 'Sorties', 'Heures jour', 'Heures nuit', 'Heures dimanche/férié'].join(';')]
       .concat([...lignesCsv.values()].sort((x, y) => x.m - y.m || nomP(x.p).localeCompare(nomP(y.p)))
-        .map((c) => [nomP(c.p), nomU(c.u), `${annee}-${String(c.m + 1).padStart(2, '0')}`, c.sorties, dec(c.jour), dec(c.nuit), dec(c.dimFerie)].map((x) => `"${String(x).replace(/"/g, '""')}"`).join(';')));
+        .map((c) => [nomP(c.p), nomU(c.u), NIV_COURT[c.n], `${annee}-${String(c.m + 1).padStart(2, '0')}`, c.sorties, dec(c.jour), dec(c.nuit), dec(c.dimFerie)].map((x) => `"${String(x).replace(/"/g, '""')}"`).join(';')));
     const blob = new Blob(['﻿' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const l = document.createElement('a'); l.href = URL.createObjectURL(blob); l.download = `astreintes_${annee}${uSel ? '_' + nomU(uSel) : ''}.csv`; l.click();
     setTimeout(() => URL.revokeObjectURL(l.href), 1000);
@@ -441,16 +528,20 @@ async function vueAdminPersonnes(params) {
       <label class="f">Profil horaire<select id="profil"><option value="">—</option>${E.ref.profils_horaires.map((x) => `<option value="${x.id}" ${p.profil_id === x.id ? 'selected' : ''}>${esc(x.code + ' — ' + x.nom)}</option>`).join('')}</select></label>
       <label class="f">Prise de poste spécifique<input type="time" id="hd" value="${hm(p.prise_poste_specifique)}"></label><label class="f">Fin de poste spécifique<input type="time" id="hf" value="${hm(p.fin_poste_specifique)}"></label></div>
     <h3 style="margin-top:14px">Unités</h3>
-    <table><thead><tr><th>Unité</th><th>Fait l’astreinte</th><th>Encadre</th></tr></thead><tbody>
-      ${E.ref.unites.map((u) => { const x = af(p.id).find((a) => a.unite_id === u.id); return `<tr><td>${esc(u.nom)}</td><td><input type="checkbox" data-u="${u.id}" data-k="fait_astreinte" ${x?.fait_astreinte ? 'checked' : ''} aria-label="${esc(u.nom)} astreinte"></td><td><input type="checkbox" data-u="${u.id}" data-k="est_encadrant" ${x?.est_encadrant ? 'checked' : ''} aria-label="${esc(u.nom)} encadre"></td></tr>`; }).join('')}
-    </tbody></table>
+    <div class="scroll"><table><thead><tr><th>Unité</th><th>Fait l’astreinte</th><th>Niveau d’astreinte</th><th>Gère l’unité dans l’appli</th></tr></thead><tbody>
+      ${E.ref.unites.map((u) => { const x = af(p.id).find((a) => a.unite_id === u.id); return `<tr><td>${esc(u.nom)}</td>
+        <td><input type="checkbox" data-u="${u.id}" data-k="fait_astreinte" ${x?.fait_astreinte ? 'checked' : ''} aria-label="${esc(u.nom)} astreinte"></td>
+        <td><select data-u="${u.id}" data-k="niveau" aria-label="${esc(u.nom)} niveau" style="min-width:170px">${Object.entries(NIV).map(([k, l]) => `<option value="${k}" ${(x?.niveau || 'technique') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+        <td><input type="checkbox" data-u="${u.id}" data-k="est_encadrant" ${x?.est_encadrant ? 'checked' : ''} aria-label="${esc(u.nom)} gère"></td></tr>`; }).join('')}
+    </tbody></table></div>
+    <p class="mute petit">« Gère l’unité » donne le droit de planifier, saisir et valider pour cette unité (rôle Encadrant ou Administrateur requis).</p>
     <label class="c" style="margin-top:10px"><input type="checkbox" id="actif" ${p.actif ? 'checked' : ''}> Actif (décocher plutôt que supprimer : l’historique est conservé)</label>
     <p class="ligne"><button class="pri" type="submit">Enregistrer</button><a class="btn" href="#/admin/personnes">Fermer</a></p></form>` : '';
   $('#vue').innerHTML = ongletsAdmin('personnes') + form + `<div class="carte"><div class="ligne"><label class="f">Rechercher<input id="q" value="${esc(q)}"></label><a class="btn pri" href="#/admin/personnes?id=nouveau">Nouvelle personne</a></div>
     <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>Nom</th><th>Rôle</th><th>Profil</th><th>Unités</th><th>Compte</th></tr></thead><tbody>
     ${ps.map((x) => `<tr class="clic" data-id="${x.id}" style="${x.actif ? '' : 'opacity:.5'}"><td><a href="#/admin/personnes?id=${x.id}">${esc(nomP(x.id))}</a><div class="mute petit">${esc(x.email || 'pas d’email')}</div></td>
       <td>${ROLES[x.role]}</td><td>${esc(E.ref.profils_horaires.find((y) => y.id === x.profil_id)?.code || '')}</td>
-      <td>${af(x.id).map((a) => esc(E.ref.unites.find((u) => u.id === a.unite_id)?.code) + (a.est_encadrant ? ' (enc.)' : '')).join(', ')}</td>
+      <td>${af(x.id).map((a) => esc(E.ref.unites.find((u) => u.id === a.unite_id)?.code) + (a.niveau === 'encadrant' ? ' encadrant' : '') + (a.est_encadrant ? ' (gère)' : '')).join(', ')}</td>
       <td>${x.auth_user_id ? '<span class="badge b-ok">activé</span>' : '<span class="badge b-gris">jamais connecté</span>'}</td></tr>`).join('')}
     </tbody></table></div></div>`;
   $('#q').onchange = () => (location.hash = '#/admin/personnes?q=' + encodeURIComponent($('#q').value));
@@ -464,12 +555,12 @@ async function vueAdminPersonnes(params) {
     const r = await tenter(() => (p.id ? api.maj('personnes', { id: p.id }, ligne).then((x) => x[0]) : api.inserer('personnes', ligne)));
     if (!r) return;
     const pid = p.id || r.id;
-    const voulu = E.ref.unites.map((u) => ({ unite_id: u.id, fait_astreinte: $(`[data-u="${u.id}"][data-k=fait_astreinte]`).checked, est_encadrant: $(`[data-u="${u.id}"][data-k=est_encadrant]`).checked }));
+    const voulu = E.ref.unites.map((u) => ({ unite_id: u.id, fait_astreinte: $(`[data-u="${u.id}"][data-k=fait_astreinte]`).checked, est_encadrant: $(`[data-u="${u.id}"][data-k=est_encadrant]`).checked, niveau: $(`[data-u="${u.id}"][data-k=niveau]`).value }));
     for (const v of voulu) {
       const x = af(pid).find((a) => a.unite_id === v.unite_id);
       const garde = v.fait_astreinte || v.est_encadrant;
       if (x && !garde) await tenter(() => api.suppr('affectations', { personne_id: pid, unite_id: v.unite_id }));
-      else if (x && (x.fait_astreinte !== v.fait_astreinte || x.est_encadrant !== v.est_encadrant)) await tenter(() => api.maj('affectations', { personne_id: pid, unite_id: v.unite_id }, { fait_astreinte: v.fait_astreinte, est_encadrant: v.est_encadrant }));
+      else if (x && (x.fait_astreinte !== v.fait_astreinte || x.est_encadrant !== v.est_encadrant || x.niveau !== v.niveau)) await tenter(() => api.maj('affectations', { personne_id: pid, unite_id: v.unite_id }, { fait_astreinte: v.fait_astreinte, est_encadrant: v.est_encadrant, niveau: v.niveau }));
       else if (!x && garde) await tenter(() => api.inserer('affectations', { personne_id: pid, ...v }));
     }
     toast('Fiche enregistrée.');
@@ -485,9 +576,11 @@ async function vueAdminHoraires(params) {
   $('#vue').innerHTML = ongletsAdmin('horaires') + `
     <section class="carte scroll"><h2>Horaires de poste par profil et par régime</h2><table><thead><tr><th>Profil</th>${R.map((r) => `<th>${esc(r.nom)}</th>`).join('')}</tr></thead><tbody>
       ${E.ref.profils_horaires.map((p) => `<tr><td>${esc(p.code + ' — ' + p.nom)}</td>${R.map((r) => { const h = E.ref.horaires_profil.find((x) => x.profil_id === p.id && x.regime_id === r.id);
-        return `<td><div class="ligne" style="flex-wrap:nowrap"><input type="time" data-p="${p.id}" data-r="${r.id}" data-c="prise_poste" value="${hm(h?.prise_poste)}" aria-label="prise ${esc(p.code)} ${esc(r.nom)}"><input type="time" data-p="${p.id}" data-r="${r.id}" data-c="fin_poste" value="${hm(h?.fin_poste)}" aria-label="fin ${esc(p.code)} ${esc(r.nom)}"></div></td>`; }).join('')}</tr>`).join('')}
+        const champ = (c, lib) => `<label class="f petit">${lib}<input type="time" data-p="${p.id}" data-r="${r.id}" data-c="${c}" value="${hm(h?.[c])}" aria-label="${lib} ${esc(p.code)} ${esc(r.nom)}"></label>`;
+        return `<td><div class="ligne" style="flex-wrap:nowrap">${champ('prise_poste', 'Prise')}${champ('fin_poste', 'Fin')}</div>
+          <div class="ligne" style="flex-wrap:nowrap;margin-top:6px">${champ('pause_debut', 'Pause de')}${champ('pause_fin', 'à')}</div></td>`; }).join('')}</tr>`).join('')}
       <tr><td><b>Prise d’astreinte du vendredi</b></td>${R.map((r) => `<td><input type="time" data-reg="${r.id}" value="${hm(r.prise_astreinte_vendredi)}" aria-label="prise astreinte ${esc(r.nom)}"></td>`).join('')}</tr>
-    </tbody></table><p class="mute petit">Chaque modification est enregistrée immédiatement et tracée dans le journal.</p></section>
+    </tbody></table><p class="mute petit">Pause déjeuner : laissez vide si le profil n’en a pas (journée continue). Une sortie pendant la pause est une sortie d’astreinte : payée, sans effet sur les repos. Chaque modification est enregistrée immédiatement et tracée dans le journal.</p></section>
     <section class="carte"><div class="ligne" style="justify-content:space-between"><h2 style="margin:0">Calendrier des régimes ${annee}</h2>
       <label class="f" style="flex:0 0 120px">Année<select id="an">${[annee - 1, annee, annee + 1].map((y) => `<option ${y === annee ? 'selected' : ''}>${y}</option>`).join('')}</select></label></div>
       <table class="stack"><thead><tr><th>Du</th><th>Au</th><th>Régime</th><th></th></tr></thead><tbody>
@@ -499,9 +592,12 @@ async function vueAdminHoraires(params) {
   for (const i of document.querySelectorAll('input[data-p]')) i.onchange = async () => {
     const eq = { profil_id: Number(i.dataset.p), regime_id: Number(i.dataset.r) };
     const existe = E.ref.horaires_profil.find((x) => x.profil_id === eq.profil_id && x.regime_id === eq.regime_id);
-    const autre = i.dataset.c === 'prise_poste' ? 'fin_poste' : 'prise_poste';
-    const val = { [i.dataset.c]: i.value, [autre]: $(`input[data-p="${i.dataset.p}"][data-r="${i.dataset.r}"][data-c="${autre}"]`).value };
+    const v = (c) => $(`input[data-p="${i.dataset.p}"][data-r="${i.dataset.r}"][data-c="${c}"]`).value || null;
+    const val = { prise_poste: v('prise_poste'), fin_poste: v('fin_poste'), pause_debut: v('pause_debut'), pause_fin: v('pause_fin') };
     if (!val.prise_poste || !val.fin_poste) return;
+    if (!!val.pause_debut !== !!val.pause_fin) return;   // attendre les deux heures de pause
+    if (val.pause_debut && !(val.prise_poste < val.pause_debut && val.pause_debut < val.pause_fin && val.pause_fin < val.fin_poste))
+      return toast('La pause doit être comprise entre la prise et la fin de poste.', true);
     const r = await tenter(() => (existe ? api.maj('horaires_profil', eq, val) : api.inserer('horaires_profil', { ...eq, ...val })), 'Horaire enregistré.');
     if (r) E.ref.horaires_profil = await api.liste('horaires_profil');
   };
@@ -525,7 +621,7 @@ const LIB_PARAMS = {
   nuitDebut: 'Début de la plage de nuit (heure)', nuitFin: 'Fin de la plage de nuit (heure)', seuilNuitHeures: 'Cas 1 : seuil d’heures de nuit cumulées',
   seuilNuitStrict: 'Cas 1 : strictement supérieur au seuil', reposMinHeures: 'Cas 2 : repos continu minimal (h)', reposReduitMaxHeures: 'Cas 3 : repos réduit si inférieur à (h)',
   nbReposReduitsDeclencheur: 'Cas 3 : déclenché à la N-ième occurrence', reposCompensateurHeures: 'Durée du repos cas 1 à 3 (h)', rhcHeures: 'Cas 4 : repos hebdomadaire continu exigé (h)',
-  reposHebdoHeures: 'Durée du repos cas 4 (h)', ferieCommeWeekend: 'Férié en semaine traité comme un week-end', lundiPentecoteFerie: 'Lundi de Pentecôte férié',
+  reposHebdoHeures: 'Durée du repos cas 4 (h)', alerteRetourHeures: 'Alerte si pas d’heure de retour après (h)', ferieCommeWeekend: 'Férié en semaine traité comme un week-end', lundiPentecoteFerie: 'Lundi de Pentecôte férié',
 };
 async function vueAdminRegles() {
   const v = E.ref.regles_versions[0];

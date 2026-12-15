@@ -84,3 +84,4 @@ tr.clic{cursor:pointer}tr.clic:hover{background:var(--rest)}
 #toast.vis{opacity:1}#toast.err{background:#c62828;color:#fff}
 .connexion{max-width:440px;margin:8vh auto}
 @media(max-width:700px){.barre{gap:4px 10px}.barre nav{order:3;flex-basis:100%;flex-wrap:nowrap;overflow-x:auto}.barre nav a{flex:none}#qui span{display:none}}
+@media(max-width:600px){.sortie{grid-template-columns:minmax(0,1fr)}.sortie .act{flex-wrap:wrap}}

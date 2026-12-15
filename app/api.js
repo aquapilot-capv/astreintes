@@ -52,6 +52,7 @@ function traduire(e) {
   if (/astreintes_personne_id_semaine_debut_key/.test(m)) return 'Cet agent est déjà d’astreinte cette semaine (dans une autre unité ?).';
   if (/duplicate key/i.test(m)) return 'Cette valeur existe déjà.';
   if (/personnes_email_check/.test(m)) return 'L’adresse doit se terminer par @paysvoironnais.com.';
+  if (/horaires_profil_pause_check/.test(m)) return 'La pause doit être comprise entre la prise et la fin de poste.';
   if (/interventions_check/.test(m)) return 'Le retour doit être après le départ, et une sortie dure 24 h au plus.';
   return m;
 }

@@ -11,7 +11,7 @@
     Object.entries(f.in || {}).every(([k, v]) => v.includes(r[k]));
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const overlap = (row, ignore) => (D.interventions || []).some((i) => i.id !== ignore && i.astreinte_id === row.astreinte_id &&
-    new Date(i.depart) < new Date(row.retour) && new Date(row.depart) < new Date(i.retour));
+    new Date(i.depart) < (row.retour ? new Date(row.retour) : Infinity) && new Date(row.depart) < (i.retour ? new Date(i.retour) : Infinity));
   window.__API_LOG__ = [];
   window.__API_MOCK__ = {
     async session() { return window.__MOCK_UID__ ? { user: { id: window.__MOCK_UID__ } } : null; },
@@ -25,7 +25,7 @@
     async inserer(t, l) {
       window.__API_LOG__.push(['inserer', t, l]);
       const row = { ...l };
-      if (t === 'interventions') { if (new Date(row.retour) <= new Date(row.depart)) throw new Error('Le retour doit être après le départ.'); if (overlap(row)) throw new Error('Cette sortie chevauche une autre sortie du même agent.'); }
+      if (t === 'interventions') { if (row.retour && new Date(row.retour) <= new Date(row.depart)) throw new Error('Le retour doit être après le départ.'); if (overlap(row)) throw new Error('Cette sortie chevauche une autre sortie du même agent.'); }
       if (['astreintes', 'interventions', 'personnes'].includes(t)) row.id = uid();
       else if (!('id' in row) && t !== 'affectations' && t !== 'jours_feries' && t !== 'horaires_profil') row.id = seq++;
       if (t === 'astreintes') row.statut = row.statut || 'planifiee';

@@ -14,6 +14,8 @@
  *  - CAS 3 : en semaine, 2e fenêtre de la semaine avec repos max dans [7 h ; 9 h[ → 11 h
  *  - CAS 4 : en week-end, aucun repos continu ≥ 24 h entre fin de poste du
  *            vendredi et prise de poste du lundi                          → 35 h
+ *  - Pause déjeuner (si définie pour le profil) : période d'astreinte ; une sortie y est
+ *    payée comme les autres mais n'intervient pas dans le calcul des repos.
  *  Priorité : Cas 2 > Cas 1 > Cas 3. Le repos court à partir de la fin de la
  *  dernière intervention de la fenêtre.
  */
@@ -31,6 +33,7 @@ export const PARAMS_DEFAUT = Object.freeze({
   reposHebdoHeures: 35,          // durée du repos Cas 4
   ferieCommeWeekend: false,      // fenêtre contenant un férié en semaine → règle week-end ?
   lundiPentecoteFerie: true,     // journée de solidarité : férié ou travaillé selon la collectivité
+  alerteRetourHeures: 4,         // alerte si une sortie reste sans heure de retour au-delà de ce délai
 });
 
 export const CAS = Object.freeze({
@@ -142,7 +145,7 @@ export function ventilation(debut, fin, feries = new Set(), params = PARAMS_DEFA
 // ---------- fenêtres d'astreinte ----------
 /**
  * @param {Date} vendredi  premier jour de la semaine d'astreinte (vendredi)
- * @param {(d:Date)=>{debut:string,fin:string}} horaires  horaires de l'agent pour un jour
+ * @param {(d:Date)=>{debut:string,fin:string,pauseDebut?:string,pauseFin?:string}} horaires  horaires de l'agent pour un jour
  *        (dépend du régime : année, été orange, canicule rouge…)
  * @param {Set<string>} feries
  */
@@ -168,7 +171,17 @@ export function construireFenetres(vendredi, horaires, feries, params = PARAMS_D
     });
     d = n;
   }
-  return fenetres;
+  // Pauses déjeuner des jours travaillés : période d'astreinte (sortie payée), sans effet sur les repos
+  const debutSemaine = fenetres[0].debut;
+  const finAstreinte = aHeure(finSemaine, priseAstreinte ? priseAstreinte(finSemaine) : horaires(finSemaine).fin);
+  for (let j = jour(vendredi); j <= finSemaine; j = ajouterJours(j, 1)) {
+    const h = horaires(j);
+    if (!travaille(j) || !h.pauseDebut || !h.pauseFin) continue;
+    const p0 = aHeure(j, h.pauseDebut), p1 = aHeure(j, h.pauseFin);
+    if (p1 <= p0 || p0 < debutSemaine || p0 >= finAstreinte) continue;
+    fenetres.push({ debut: p0, fin: p1, type: 'pause', joursNonTravailles: [], ferie: false });
+  }
+  return fenetres.sort((a, b) => a.debut - b.debut);
 }
 
 // ---------- évaluation ----------
@@ -220,6 +233,11 @@ export function evaluerSemaine({ semaineDebut, horaires, interventions, feries, 
   let nbReposReduits = 0;
   for (const f of fenetres) {
     if (f.interventions.length === 0) { f.statut = 'aucune sortie'; f.cas = null; f.reprise = f.fin; continue; }
+    if (f.type === 'pause') {
+      f.statut = 'pause travaillée'; f.cas = null; f.reprise = f.fin; f.retardHeures = 0;
+      f.heuresNuit = 0; f.heuresIntervention = f.interventions.reduce((s, it) => s + it.dureeHeures, 0);
+      continue;
+    }
 
     // fusion des chevauchements pour le calcul des repos
     const blocs = [];
@@ -298,6 +316,6 @@ export function horairesParRegime(periodes, defaut) {
   return (d) => {
     const k = ymd(d);
     const p = periodes.find((x) => x.du <= k && k <= x.au);
-    return p ? { debut: p.debut, fin: p.fin } : defaut;
+    return p ? { debut: p.debut, fin: p.fin, pauseDebut: p.pauseDebut, pauseFin: p.pauseFin } : defaut;
   };
 }
