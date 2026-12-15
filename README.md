@@ -56,7 +56,7 @@ node scripts/build-demo.mjs   # régénère demo/index.html après modification 
 
 **Installation sur Supabase**
 1. Créer le projet en région **eu-west-3 (Paris)**.
-2. Dans l'éditeur SQL, exécuter dans l'ordre : `001_schema.sql`, `002_fonctions_securite.sql`, `seed/01_referentiel.sql`.
+2. Dans l’éditeur SQL, exécuter dans l’ordre : `001_schema.sql`, `002_fonctions_securite.sql`, `seed/01_referentiel.sql`, puis `003_durcissement.sql`.
 3. Compléter `02_agents.local.sql` (noms, emails), vérifier les homonymes signalés, puis l'exécuter.
 4. Se déclarer admin : `update personnes set role = 'admin', email = 'prenom.nom@paysvoironnais.com' where …;`
 5. Authentication : activer la connexion par lien magique (email), garder les inscriptions ouvertes (le déclencheur refuse toute adresse non enregistrée), renseigner l'URL du site.
@@ -85,7 +85,13 @@ Fichiers :
 - `app/main.js` : écrans ;
 - `tests/app/mock-api.js` : fausse base en mémoire pour tester l'interface sans serveur.
 
-### Réglages Supabase pour la connexion
+### Comptes par mot de passe (sans serveur d'envoi)
+1. Exécuter `supabase/migrations/004_comptes_manuels.sql` une fois.
+2. Enregistrer la personne dans l'appli (Administration → Personnes) avec son email.
+3. Supabase → Authentication → Users → **Add user → Create new user** : email, mot de passe provisoire, cocher **Auto Confirm User**. Le compte est rattaché automatiquement à la fiche.
+4. Communiquer le mot de passe provisoire de vive voix ; l'agent le change via le bouton « Mot de passe ».
+
+### Réglages Supabase pour la connexion par code (nécessite un SMTP)
 1. **Authentication → Emails → Templates** : dans les modèles **Magic Link** et **Confirm signup**, ajouter le code à 6 chiffres, par exemple
    `<p>Votre code : <b>{{ .Token }}</b></p>` (le code fonctionne aussi sur un autre appareil, contrairement au lien).
 2. **Authentication → URL Configuration** : *Site URL* = adresse de l'appli (ex. `https://<compte>.github.io/<depot>/`), et l'ajouter dans *Redirect URLs*.

@@ -14,9 +14,9 @@
     new Date(i.depart) < new Date(row.retour) && new Date(row.depart) < new Date(i.retour));
   window.__API_LOG__ = [];
   window.__API_MOCK__ = {
-    async session() { return { user: { id: window.__MOCK_UID__ } }; },
+    async session() { return window.__MOCK_UID__ ? { user: { id: window.__MOCK_UID__ } } : null; },
     onAuth() {},
-    async envoyerCode() {}, async verifierCode() {}, async deconnexion() {},
+    async envoyerCode() {}, async verifierCode() {}, async deconnexion() {}, async connexionMotDePasse() {}, async changerMotDePasse() {},
     async liste(t, f = {}) {
       let r = (D[t] || []).filter((x) => match(x, f));
       if (f.order) r.sort((a, b) => (a[f.order] < b[f.order] ? -1 : a[f.order] > b[f.order] ? 1 : 0) * (f.desc ? -1 : 1));

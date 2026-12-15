@@ -122,23 +122,41 @@ const kpis = (t) => `<div class="kpis">${[[t.nbSorties, 'sorties'], [fmtH(t.heur
 function vueConnexion(msg = '') {
   $('#nav').innerHTML = ''; $('#qui').innerHTML = '';
   $('#vue').innerHTML = `<div class="connexion carte"><h1>Connexion</h1>
-    <p class="mute">Saisissez votre adresse professionnelle. Vous recevrez un code à 6 chiffres (et un lien) par email.</p>
     ${msg ? `<div class="anom">${esc(msg)}</div>` : ''}
-    <form id="f1"><label class="f">Adresse email<input type="email" id="email" required autocomplete="email" placeholder="prenom.nom@paysvoironnais.com"></label>
-    <p><button class="pri" type="submit">Recevoir le code</button></p></form>
-    <form id="f2" hidden><label class="f">Code reçu par email<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label>
-    <p class="ligne"><button class="pri" type="submit">Se connecter</button><button type="button" id="autre">Changer d’adresse</button></p></form></div>`;
-  let email = '';
+    <form id="fm"><label class="f">Adresse email<input type="email" id="email" required autocomplete="username" placeholder="prenom.nom@paysvoironnais.com"></label>
+    <label class="f" style="margin-top:10px">Mot de passe<input type="password" id="mdp" required autocomplete="current-password"></label>
+    <p><button class="pri" type="submit">Se connecter</button></p></form>
+    <details><summary class="mute">Pas de mot de passe ? Recevoir un code par email</summary>
+    <form id="f1"><p><button type="submit">Recevoir un code à 6 chiffres</button></p></form>
+    <form id="f2" hidden><label class="f">Code reçu par email<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
+    <p><button class="pri" type="submit">Valider le code</button></p></form></details>
+    <p class="mute petit">Compte créé par un administrateur. Mot de passe oublié : contactez-le.</p></div>`;
+  const email = () => $('#email').value.trim().toLowerCase();
+  const verifEmail = () => { if (/@paysvoironnais\.com$/.test(email())) return true; toast('Utilisez votre adresse @paysvoironnais.com.', true); return false; };
+  $('#fm').onsubmit = async (e) => {
+    e.preventDefault(); if (!verifEmail()) return;
+    if (await tenter(() => api.connexionMotDePasse(email(), $('#mdp').value))) demarrer();
+  };
   $('#f1').onsubmit = async (e) => {
-    e.preventDefault(); email = $('#email').value.trim().toLowerCase();
-    if (!/@paysvoironnais\.com$/.test(email)) return toast('Utilisez votre adresse @paysvoironnais.com.', true);
-    if (await tenter(() => api.envoyerCode(email), 'Code envoyé.')) { $('#f1').hidden = true; $('#f2').hidden = false; $('#code').focus(); }
+    e.preventDefault(); if (!verifEmail()) return;
+    if (await tenter(() => api.envoyerCode(email()), 'Code envoyé.')) { $('#f1').hidden = true; $('#f2').hidden = false; $('#code').focus(); }
   };
-  $('#f2').onsubmit = async (e) => {
+  $('#f2').onsubmit = async (e) => { e.preventDefault(); if (await tenter(() => api.verifierCode(email(), $('#code').value.trim()))) demarrer(); };
+}
+
+function vueMotDePasse() {
+  $('#vue').innerHTML = `<form id="fp" class="connexion carte"><h1>Mon mot de passe</h1>
+    <p class="mute">10 caractères minimum, avec des lettres et des chiffres.</p>
+    <label class="f">Nouveau mot de passe<input type="password" id="m1" required minlength="10" autocomplete="new-password"></label>
+    <label class="f" style="margin-top:10px">Confirmer<input type="password" id="m2" required minlength="10" autocomplete="new-password"></label>
+    <p class="ligne"><button class="pri" type="submit">Enregistrer</button><a class="btn" href="#/">Annuler</a></p></form>`;
+  $('#fp').onsubmit = async (e) => {
     e.preventDefault();
-    if (await tenter(() => api.verifierCode(email, $('#code').value.trim()))) demarrer();
+    const m1 = $('#m1').value;
+    if (m1 !== $('#m2').value) return toast('Les deux mots de passe sont différents.', true);
+    if (m1.length < 10 || !/[a-z]/i.test(m1) || !/\d/.test(m1)) return toast('10 caractères minimum, avec des lettres et des chiffres.', true);
+    if (await tenter(() => api.changerMotDePasse(m1), 'Mot de passe modifié.')) location.hash = '#/';
   };
-  $('#autre').onclick = () => vueConnexion();
 }
 
 // ---------------------------------------------------------------- vues : accueil
@@ -553,6 +571,7 @@ const ROUTES = [
   { re: /^#\/planning/, vue: vuePlanning, nav: 'Planning', lien: '#/planning', si: () => unitesGerables().length > 0 },
   { re: /^#\/semaine\/([\w-]+)/, vue: (p, m) => vueSemaine(m[1]) },
   { re: /^#\/mes/, vue: vueMes, nav: 'Mes astreintes', lien: '#/mes' },
+  { re: /^#\/mot-de-passe/, vue: vueMotDePasse },
   { re: /^#\/bilans/, vue: vueBilans, nav: 'Bilans', lien: '#/bilans', si: () => role() !== 'agent' },
   { re: /^#\/admin\/horaires/, vue: vueAdminHoraires, si: estAdmin },
   { re: /^#\/admin\/regles/, vue: vueAdminRegles, si: estAdmin },
@@ -577,7 +596,7 @@ async function demarrer() {
     if (!E.session) return vueConnexion();
     await chargerTout();
     if (!E.moi) { await api.deconnexion(); return vueConnexion('Votre compte n’est pas enregistré ou a été désactivé. Contactez un administrateur.'); }
-    $('#qui').innerHTML = `<span>${esc(nomP(E.moi.id))} · ${esc(ROLES[role()])}</span><button id="deco">Déconnexion</button>`;
+    $('#qui').innerHTML = `<span>${esc(nomP(E.moi.id))} · ${esc(ROLES[role()])}</span><a class="btn" href="#/mot-de-passe" style="min-height:36px;border-color:#555">Mot de passe</a><button id="deco">Déconnexion</button>`;
     $('#deco').onclick = async () => { await api.deconnexion(); location.hash = ''; location.reload(); };
     window.onhashchange = router;
     router();

@@ -22,6 +22,8 @@ function creerApiSupabase() {
       ok(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } }));
     },
     async verifierCode(email, token) { ok(await sb.auth.verifyOtp({ email, token, type: 'email' })); },
+    async connexionMotDePasse(email, password) { ok(await sb.auth.signInWithPassword({ email, password })); },
+    async changerMotDePasse(password) { ok(await sb.auth.updateUser({ password })); },
     async deconnexion() { await sb.auth.signOut(); },
 
     async liste(table, f = {}) {
@@ -39,6 +41,9 @@ function creerApiSupabase() {
 function traduire(e) {
   const m = e.message || String(e);
   if (/Database error saving new user|non autorisée/i.test(m)) return 'Adresse non enregistrée : demandez à un administrateur de vous ajouter.';
+  if (/Invalid login credentials/i.test(m)) return 'Adresse ou mot de passe incorrect.';
+  if (/Password should be|weak/i.test(m)) return 'Mot de passe trop faible : 10 caractères minimum, avec lettres et chiffres.';
+  if (/should be different/i.test(m)) return 'Le nouveau mot de passe doit être différent de l’ancien.';
   if (/rate limit/i.test(m)) return 'Trop de demandes de code : réessayez dans quelques minutes.';
   if (/expired|invalid/i.test(m) && /otp|token/i.test(m)) return 'Code invalide ou expiré.';
   if (/row-level security/i.test(m)) return 'Action non autorisée pour votre rôle.';
