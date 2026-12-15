@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulateur de repos d'astreinte</title>
+<meta name="claude:search" content="Simulateur qui calcule les repos compensateurs dus après des interventions d'astreinte. On saisit les horaires de poste et les sorties de la semaine, la page affiche chaque nuit et le week-end sur une frise, le cas de repos déclenché et l'heure de reprise. Outil de vérification d'un moteur de règles, style instrument de mesure gris aluminium et orange.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1e21);--ink:light-dark(#111,#eceef0);--mute:light-dark(#5c6066,#9aa0a8);--line:light-dark(#c9ccd1,#33363b);--acc:#ff4f00;--ok:light-dark(#1f7a3a,#5cc97c);--night:light-dark(#d6d9de,#26282c);--rest:light-dark(#fff,#2c2f34)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:24px 16px 64px}
+h1{font-weight:500;font-size:clamp(30px,5vw,46px);line-height:1.05;margin:0 0 8px}
+h2{font-weight:500;font-size:20px;margin:0 0 12px}
+.mute{color:var(--mute)}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+input,select{background:var(--rest);border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-height:44px}
+button{min-height:44px;padding:8px 14px;border-radius:6px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+header{display:grid;gap:6px;margin-bottom:20px}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.presets button.on{border-color:var(--acc);box-shadow:inset 0 -3px 0 var(--acc)}
+</style>
+<header>
+  <h1>Simulateur de repos d'astreinte</h1>
+  <p class="mute" style="margin:0;max-width:70ch">Saisis les horaires de poste et les sorties d'une semaine d'astreinte (du vendredi au vendredi). Le moteur applique les cas 1 à 4 et donne l'heure de reprise au plus tôt. Les boutons chargent les exemples du document « Situations types d'astreinte ».</p>
+  <div class="presets" id="presets"></div>
+</header>
+
+<style>
+.frise{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+.row{display:grid;grid-template-columns:150px minmax(0,1fr) 220px;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.lab b{display:block;font-weight:500}.lab span{font-size:13px;color:var(--mute)}
+.bar{position:relative;height:34px;background:var(--rest);border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.bar i{position:absolute;top:0;bottom:0;background:var(--night)}
+.bar em{position:absolute;top:5px;bottom:5px;background:var(--acc);border-radius:2px}
+.bar s{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,transparent 0 4px,color-mix(in srgb,var(--acc) 35%,transparent) 4px 7px);border-left:2px solid var(--acc)}
+.ticks{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-top:2px}
+.res{font-size:14px}
+.badge{display:inline-block;padding:2px 8px;border-radius:4px;font-weight:500;font-size:13px}
+.b-ok{color:var(--ok);border:1px solid currentColor}.b-cas{background:var(--acc);color:#fff}.b-none{color:var(--mute)}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--mute);margin-top:10px}
+.legend span::before{content:"";display:inline-block;width:14px;height:10px;margin-right:6px;vertical-align:middle;background:var(--c)}
+@media(max-width:760px){.row{grid-template-columns:minmax(0,1fr)}.res{display:flex;gap:10px;flex-wrap:wrap}}
+</style>
+<section class="frise" aria-label="Frise de la semaine">
+  <div id="frise"></div>
+  <div class="legend">
+    <span style="--c:var(--night)">nuit 22h–7h</span>
+    <span style="--c:var(--acc)">sortie</span>
+    <span style="--c:repeating-linear-gradient(45deg,transparent 0 3px,#ff4f0066 3px 6px)">repos dépassant la prise de poste</span>
+  </div>
+</section>
+
+<style>
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:16px 0}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.kpi b{display:block;font-size:30px;font-weight:500;line-height:1.1}
+.kpi span{font-size:13px;color:var(--mute)}
+.anom{border-left:3px solid var(--acc);padding:8px 12px;background:var(--card);margin:6px 0;border-radius:4px}
+</style>
+<section>
+  <div class="kpis" id="kpis"></div>
+  <div id="anomalies"></div>
+</section>
+
+<style>
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:16px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+.f{display:grid;gap:4px;font-size:14px}
+.line{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px}
+.it{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px;gap:8px;align-items:end;margin-bottom:8px}
+.it button{padding:0}
+details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:500}
+.params{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+@media(max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="grid2">
+  <div class="panel">
+    <h2>Agent et semaine</h2>
+    <div class="line">
+      <label class="f">Vendredi de prise d'astreinte<input type="date" id="vendredi"></label>
+      <label class="f">Prise de poste<input type="time" id="hdeb"></label>
+      <label class="f">Fin de poste<input type="time" id="hfin"></label>
+    </div>
+    <details>
+      <summary>Paramètres des règles</summary>
+      <div class="params" id="params"></div>
+    </details>
+  </div>
+  <div class="panel">
+    <h2>Sorties (départ et retour au domicile)</h2>
+    <div id="inters"></div>
+    <div class="line"><button class="pri" id="add">Ajouter une sortie</button><button id="clear">Tout effacer</button></div>
+  </div>
+</section>
+
+<style>
+.tbl{margin-top:16px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:500;color:var(--mute)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<section class="panel tbl">
+  <h2>Détail par fenêtre de repos</h2>
+  <table class="stack"><thead><tr><th>Fenêtre</th><th>Sorties</th><th>Repos continu max</th><th>Nuit cumulée</th><th>Résultat</th><th>Reprise</th></tr></thead><tbody id="tbody"></tbody></table>
+  <p class="mute" style="font-size:13px">Fériés calculés automatiquement (Pâques, Ascension, Pentecôte inclus). Fenêtre de semaine : fin de poste → prise de poste du jour travaillé suivant. Fenêtre de week-end : fin de poste du vendredi → prise de poste du lundi.</p>
+</section>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</main>
+
+<script type="module">
+/**
+ * Moteur de règles — Repos liés aux interventions d'astreinte
+ * ------------------------------------------------------------
+ * Module autonome, sans dépendance, utilisable dans le navigateur et dans Node.
+ * Toutes les dates sont des objets Date en heure locale (Europe/Paris).
+ * Les durées sont calculées en temps réel (changements d'heure inclus).
+ *
+ * Règles (référence : « Situations types d'astreinte : droits et repos associés ») :
+ *  - Fenêtre de semaine = de la fin de poste d'un jour travaillé à la prise de poste
+ *    du jour travaillé suivant (lun→mar, mar→mer, mer→jeu, jeu→ven).
+ *  - Fenêtre de week-end = de la fin de poste du vendredi à la prise de poste du lundi.
+ *  - CAS 2 : en semaine, plus long repos continu de la fenêtre < 7 h        → 11 h
+ *  - CAS 1 : en semaine, heures de nuit (22h–7h) cumulées > 4 h              → 11 h
+ *  - CAS 3 : en semaine, 2e fenêtre de la semaine avec repos max dans [7 h ; 9 h[ → 11 h
+ *  - CAS 4 : en week-end, aucun repos continu ≥ 24 h entre fin de poste du
+ *            vendredi et prise de poste du lundi                          → 35 h
+ *  - Pause déjeuner (si définie pour le profil) : période d'astreinte ; une sortie y est
+ *    payée comme les autres mais n'intervient pas dans le calcul des repos.
+ *  Priorité : Cas 2 > Cas 1 > Cas 3. Le repos court à partir de la fin de la
+ *  dernière intervention de la fenêtre.
+ */
+
+const PARAMS_DEFAUT = Object.freeze({
+  nuitDebut: 22,                 // heure de début de la plage de nuit
+  nuitFin: 7,                    // heure de fin de la plage de nuit
+  seuilNuitHeures: 4,            // Cas 1 : seuil d'heures de nuit cumulées
+  seuilNuitStrict: true,         // true : > 4 h (PDF) ; false : ≥ 4 h
+  reposMinHeures: 7,             // Cas 2 : repos continu minimal
+  reposReduitMaxHeures: 9,       // Cas 3 : borne haute du repos réduit [7 ; 9[
+  nbReposReduitsDeclencheur: 2,  // Cas 3 : déclenché à la Ne occurrence
+  reposCompensateurHeures: 11,   // durée du repos Cas 1/2/3
+  rhcHeures: 24,                 // Cas 4 : repos hebdomadaire continu exigé
+  reposHebdoHeures: 35,          // durée du repos Cas 4
+  ferieCommeWeekend: false,      // fenêtre contenant un férié en semaine → règle week-end ?
+  lundiPentecoteFerie: true,     // journée de solidarité : férié ou travaillé selon la collectivité
+  alerteRetourHeures: 4,         // alerte si une sortie reste sans heure de retour au-delà de ce délai
+});
+
+const CAS = Object.freeze({
+  CAS_1: { code: 'CAS_1', libelle: 'Cas 1 — nuit cumulée > 4 h' },
+  CAS_2: { code: 'CAS_2', libelle: 'Cas 2 — repos continu < 7 h' },
+  CAS_3: { code: 'CAS_3', libelle: 'Cas 3 — 2e repos réduit (7–9 h) de la semaine' },
+  CAS_4: { code: 'CAS_4', libelle: 'Cas 4 — pas de repos de 24 h le week-end' },
+});
+
+const H = 3600e3;
+
+// ---------- utilitaires de dates ----------
+function ymd(d) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+function jour(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+function ajouterJours(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+/** Date à une heure donnée ("HH:MM" ou nombre d'heures décimal) d'un jour */
+function aHeure(d, h) {
+  let hh, mm;
+  if (typeof h === 'number') { hh = Math.floor(h); mm = Math.round((h - hh) * 60); }
+  else { [hh, mm] = h.split(':').map(Number); }
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), hh, mm);
+}
+/** "2027-01-11T22:00" → Date locale */
+function parseLocal(s) {
+  if (s instanceof Date) return new Date(s);
+  const [dpart, tpart = '00:00'] = s.split('T');
+  const [y, m, d] = dpart.split('-').map(Number);
+  const [hh, mm] = tpart.split(':').map(Number);
+  return new Date(y, m - 1, d, hh, mm);
+}
+const heures = (ms) => ms / H;
+const chevauchement = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+const estWeekend = (d) => d.getDay() === 0 || d.getDay() === 6;
+
+// ---------- jours fériés ----------
+function paques(annee) {
+  const a = annee % 19, b = Math.floor(annee / 100), c = annee % 100;
+  const d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mois = Math.floor((h + l - 7 * m + 114) / 31), j = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(annee, mois - 1, j);
+}
+/** Map 'YYYY-MM-DD' → nom, jours fériés légaux en France métropolitaine */
+function joursFeries(annee, params = PARAMS_DEFAUT) {
+  const p = paques(annee);
+  const liste = [
+    [new Date(annee, 0, 1), "Jour de l'an"],
+    [ajouterJours(p, 1), 'Lundi de Pâques'],
+    [new Date(annee, 4, 1), 'Fête du Travail'],
+    [new Date(annee, 4, 8), 'Victoire 1945'],
+    [ajouterJours(p, 39), 'Ascension'],
+    [new Date(annee, 6, 14), 'Fête nationale'],
+    [new Date(annee, 7, 15), 'Assomption'],
+    [new Date(annee, 10, 1), 'Toussaint'],
+    [new Date(annee, 10, 11), 'Armistice 1918'],
+    [new Date(annee, 11, 25), 'Noël'],
+  ];
+  if (params.lundiPentecoteFerie) liste.push([ajouterJours(p, 50), 'Lundi de Pentecôte']);
+  return new Map(liste.map(([d, n]) => [ymd(d), n]));
+}
+/** Ensemble de fériés couvrant plusieurs années */
+function feriesPourAnnees(annees, params = PARAMS_DEFAUT, ajouts = []) {
+  const s = new Set();
+  for (const a of annees) for (const k of joursFeries(a, params).keys()) s.add(k);
+  for (const k of ajouts) s.add(k);
+  return s;
+}
+
+// ---------- découpage horaire ----------
+/** Heures de nuit (plage nuitDebut → nuitFin) contenues dans [debut ; fin] */
+function heuresNuit(debut, fin, params = PARAMS_DEFAUT) {
+  let total = 0;
+  for (let d = ajouterJours(jour(debut), -1); d <= fin; d = ajouterJours(d, 1)) {
+    const n0 = aHeure(d, params.nuitDebut), n1 = aHeure(ajouterJours(d, 1), params.nuitFin);
+    total += chevauchement(+debut, +fin, +n0, +n1);
+  }
+  return heures(total);
+}
+
+/**
+ * Ventilation d'une intervention pour la paie, en heures, sans double compte.
+ * Priorité : dimanche/férié > nuit > jour.
+ */
+function ventilation(debut, fin, feries = new Set(), params = PARAMS_DEFAUT) {
+  const coupures = new Set([+debut, +fin]);
+  for (let d = jour(debut); d <= fin; d = ajouterJours(d, 1)) {
+    for (const t of [d, aHeure(d, params.nuitFin), aHeure(d, params.nuitDebut)]) {
+      if (t > debut && t < fin) coupures.add(+t);
+    }
+  }
+  const pts = [...coupures].sort((a, b) => a - b);
+  const r = { jour: 0, nuit: 0, dimFerie: 0 };
+  for (let i = 0; i < pts.length - 1; i++) {
+    const milieu = new Date((pts[i] + pts[i + 1]) / 2);
+    const h = milieu.getHours() + milieu.getMinutes() / 60;
+    const duree = heures(pts[i + 1] - pts[i]);
+    if (milieu.getDay() === 0 || feries.has(ymd(milieu))) r.dimFerie += duree;
+    else if (h >= params.nuitDebut || h < params.nuitFin) r.nuit += duree;
+    else r.jour += duree;
+  }
+  return r;
+}
+
+// ---------- fenêtres d'astreinte ----------
+/**
+ * @param {Date} vendredi  premier jour de la semaine d'astreinte (vendredi)
+ * @param {(d:Date)=>{debut:string,fin:string,pauseDebut?:string,pauseFin?:string}} horaires  horaires de l'agent pour un jour
+ *        (dépend du régime : année, été orange, canicule rouge…)
+ * @param {Set<string>} feries
+ */
+function construireFenetres(vendredi, horaires, feries, params = PARAMS_DEFAUT, priseAstreinte = null) {
+  const travaille = (d) => !estWeekend(d) && !feries.has(ymd(d));
+  const finSemaine = ajouterJours(vendredi, 7);
+  const fenetres = [];
+  let d = jour(vendredi);
+  while (d < finSemaine) {
+    let n = ajouterJours(d, 1);
+    const nonTravailles = [];
+    while (!travaille(n)) { nonTravailles.push(ymd(n)); n = ajouterJours(n, 1); }
+    const contientWE = nonTravailles.some((k) => estWeekend(parseLocal(k)));
+    const contientFerie = nonTravailles.some((k) => feries.has(k));
+    const type = contientWE || (contientFerie && params.ferieCommeWeekend) ? 'weekend' : 'semaine';
+    const premiere = fenetres.length === 0;
+    fenetres.push({
+      debut: aHeure(d, premiere && priseAstreinte ? priseAstreinte(d) : horaires(d).fin),
+      fin: aHeure(n, horaires(n).debut),
+      type,
+      joursNonTravailles: nonTravailles,
+      ferie: contientFerie,
+    });
+    d = n;
+  }
+  // Pauses déjeuner des jours travaillés : période d'astreinte (sortie payée), sans effet sur les repos
+  const debutSemaine = fenetres[0].debut;
+  const finAstreinte = aHeure(finSemaine, priseAstreinte ? priseAstreinte(finSemaine) : horaires(finSemaine).fin);
+  for (let j = jour(vendredi); j <= finSemaine; j = ajouterJours(j, 1)) {
+    const h = horaires(j);
+    if (!travaille(j) || !h.pauseDebut || !h.pauseFin) continue;
+    const p0 = aHeure(j, h.pauseDebut), p1 = aHeure(j, h.pauseFin);
+    if (p1 <= p0 || p0 < debutSemaine || p0 >= finAstreinte) continue;
+    fenetres.push({ debut: p0, fin: p1, type: 'pause', joursNonTravailles: [], ferie: false });
+  }
+  return fenetres.sort((a, b) => a.debut - b.debut);
+}
+
+// ---------- évaluation ----------
+/**
+ * Évalue une semaine d'astreinte d'un agent.
+ * @param {object} e
+ * @param {Date|string} e.semaineDebut  vendredi de prise d'astreinte
+ * @param {(d:Date)=>{debut:string,fin:string}} e.horaires
+ * @param {{debut:Date|string, fin:Date|string, [k:string]:any}[]} e.interventions
+ *        debut = départ du domicile, fin = retour au domicile
+ * @param {Set<string>} [e.feries]
+ * @param {object} [e.params]
+ * @param {(vendredi:Date)=>string} [e.priseAstreinte]  heure de prise d'astreinte du vendredi
+ *        (heure de référence du régime). Par défaut : fin de poste de l'agent.
+ */
+function evaluerSemaine({ semaineDebut, horaires, interventions, feries, params, priseAstreinte }) {
+  params = { ...PARAMS_DEFAUT, ...(params || {}) };
+  const vendredi = jour(parseLocal(semaineDebut));
+  if (!feries) feries = feriesPourAnnees([vendredi.getFullYear(), vendredi.getFullYear() + 1], params);
+  const anomalies = [];
+  if (vendredi.getDay() !== 5) anomalies.push({ niveau: 'erreur', message: "La semaine d'astreinte doit commencer un vendredi." });
+
+  const fenetres = construireFenetres(vendredi, horaires, feries, params, priseAstreinte)
+    .map((f) => ({ ...f, interventions: [] }));
+
+  const inters = (interventions || [])
+    .map((x, i) => ({ ...x, index: i, debut: parseLocal(x.debut), fin: parseLocal(x.fin) }))
+    .sort((a, b) => a.debut - b.debut);
+
+  for (const it of inters) {
+    if (!(it.fin > it.debut)) {
+      anomalies.push({ niveau: 'erreur', index: it.index, message: 'La fin est antérieure ou égale au début.' });
+      continue;
+    }
+    it.dureeHeures = heures(it.fin - it.debut);
+    it.heuresNuit = heuresNuit(it.debut, it.fin, params);
+    it.ventilation = ventilation(it.debut, it.fin, feries, params);
+    const f = fenetres.find((w) => chevauchement(+it.debut, +it.fin, +w.debut, +w.fin) > 0);
+    if (!f) {
+      anomalies.push({ niveau: 'erreur', index: it.index, message: "Intervention en dehors des périodes d'astreinte (pendant les horaires de travail ou hors de la semaine)." });
+      continue;
+    }
+    if (it.debut < f.debut || it.fin > f.fin) {
+      anomalies.push({ niveau: 'alerte', index: it.index, message: 'Intervention qui déborde sur les horaires de travail.' });
+    }
+    f.interventions.push(it);
+  }
+
+  let nbReposReduits = 0;
+  for (const f of fenetres) {
+    if (f.interventions.length === 0) { f.statut = 'aucune sortie'; f.cas = null; f.reprise = f.fin; continue; }
+    if (f.type === 'pause') {
+      f.statut = 'pause travaillée'; f.cas = null; f.reprise = f.fin; f.retardHeures = 0;
+      f.heuresNuit = 0; f.heuresIntervention = f.interventions.reduce((s, it) => s + it.dureeHeures, 0);
+      continue;
+    }
+
+    // fusion des chevauchements pour le calcul des repos
+    const blocs = [];
+    for (const it of f.interventions) {
+      const last = blocs[blocs.length - 1];
+      if (last && it.debut <= last.fin) {
+        if (it.debut < last.fin) anomalies.push({ niveau: 'alerte', index: it.index, message: 'Interventions qui se chevauchent.' });
+        if (it.fin > last.fin) last.fin = it.fin;
+      } else blocs.push({ debut: it.debut, fin: it.fin });
+    }
+    const bornes = [{ fin: f.debut }, ...blocs, { debut: f.fin }];
+    f.repos = [];
+    for (let i = 0; i < bornes.length - 1; i++) {
+      const a = bornes[i].fin, b = bornes[i + 1].debut;
+      f.repos.push({ debut: a, fin: b, heures: Math.max(0, heures(b - a)) });
+    }
+    f.reposMax = Math.max(...f.repos.map((r) => r.heures));
+    f.heuresNuit = f.interventions.reduce((s, it) => s + it.heuresNuit, 0);
+    f.heuresIntervention = f.interventions.reduce((s, it) => s + it.dureeHeures, 0);
+    const derniereFin = blocs[blocs.length - 1].fin;
+
+    let cas = null, duree = 0;
+    if (f.type === 'semaine') {
+      const reduit = f.reposMax >= params.reposMinHeures && f.reposMax < params.reposReduitMaxHeures;
+      if (reduit) nbReposReduits++;
+      f.reposReduit = reduit;
+      f.rangReposReduit = reduit ? nbReposReduits : null;
+      const nuitDepasse = params.seuilNuitStrict
+        ? f.heuresNuit > params.seuilNuitHeures + 1e-9
+        : f.heuresNuit >= params.seuilNuitHeures - 1e-9;
+      if (f.reposMax < params.reposMinHeures) cas = CAS.CAS_2;
+      else if (nuitDepasse) cas = CAS.CAS_1;
+      else if (reduit && nbReposReduits >= params.nbReposReduitsDeclencheur) cas = CAS.CAS_3;
+      duree = params.reposCompensateurHeures;
+    } else {
+      f.rhcRespecte = f.reposMax >= params.rhcHeures;
+      if (!f.rhcRespecte) cas = CAS.CAS_4;
+      duree = params.reposHebdoHeures;
+    }
+    f.cas = cas;
+    if (cas) {
+      const finRepos = new Date(+derniereFin + duree * H);
+      f.reprise = finRepos > f.fin ? finRepos : f.fin;
+      f.dureeRepos = duree;
+      f.retardHeures = Math.max(0, heures(f.reprise - f.fin));
+      f.statut = 'repos obligatoire';
+    } else {
+      f.reprise = f.fin;
+      f.retardHeures = 0;
+      f.statut = 'reprise normale';
+    }
+  }
+
+  const ok = inters.filter((x) => x.ventilation);
+  const totaux = ok.reduce((t, it) => ({
+    nbSorties: t.nbSorties + 1,
+    heures: t.heures + it.dureeHeures,
+    jour: t.jour + it.ventilation.jour,
+    nuit: t.nuit + it.ventilation.nuit,
+    dimFerie: t.dimFerie + it.ventilation.dimFerie,
+  }), { nbSorties: 0, heures: 0, jour: 0, nuit: 0, dimFerie: 0 });
+  totaux.nbRepos = fenetres.filter((f) => f.cas).length;
+
+  return { semaineDebut: vendredi, params, fenetres, interventions: inters, anomalies, totaux };
+}
+
+/** Horaires fixes (cas simple) */
+const horairesFixes = (debut, fin) => () => ({ debut, fin });
+
+/**
+ * Horaires dépendant des régimes (année / été orange / canicule rouge…)
+ * @param {{du:string, au:string, debut:string, fin:string}[]} periodes  dates 'YYYY-MM-DD' incluses
+ * @param {{debut:string, fin:string}} defaut
+ */
+function horairesParRegime(periodes, defaut) {
+  return (d) => {
+    const k = ymd(d);
+    const p = periodes.find((x) => x.du <= k && k <= x.au);
+    return p ? { debut: p.debut, fin: p.fin, pauseDebut: p.pauseDebut, pauseFin: p.pauseFin } : defaut;
+  };
+}
+
+{
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (d) => d.toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const fmtH = (h) => { const m = Math.round(h * 60); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
+const isoLocal = (d) => d.toLocaleString('sv-SE').slice(0, 16).replace(' ', 'T');
+
+const PRESETS = [
+  { nom: 'Cas 1 — nuit > 4 h', hdeb: '08:00', hfin: '15:00', inters: [['2027-01-12T01:45', '2027-01-12T06:00']] },
+  { nom: 'Cas 2 — repos < 7 h', hdeb: '08:00', hfin: '15:00', inters: [['2027-01-11T21:00', '2027-01-12T01:30']] },
+  { nom: 'Cas 3 — 2e repos réduit', hdeb: '08:00', hfin: '16:30', inters: [['2027-01-11T22:00', '2027-01-12T01:00'], ['2027-01-13T21:00', '2027-01-14T00:00']] },
+  { nom: 'Cas 4 — week-end', hdeb: '08:00', hfin: '15:00', inters: [['2027-01-09T10:00', '2027-01-09T12:00'], ['2027-01-10T08:00', '2027-01-10T09:00']] },
+  { nom: 'Sans droit à repos', hdeb: '08:00', hfin: '15:00', inters: [['2027-01-12T03:00', '2027-01-12T06:00']] },
+];
+const PARAM_LABELS = {
+  nuitDebut: 'Début de nuit (h)', nuitFin: 'Fin de nuit (h)', seuilNuitHeures: 'Cas 1 : seuil de nuit (h)',
+  seuilNuitStrict: 'Cas 1 : strictement supérieur', reposMinHeures: 'Cas 2 : repos minimal (h)',
+  reposReduitMaxHeures: 'Cas 3 : repos réduit < (h)', nbReposReduitsDeclencheur: 'Cas 3 : à la Ne occurrence',
+  reposCompensateurHeures: 'Repos cas 1-3 (h)', rhcHeures: 'Cas 4 : RHC exigé (h)', reposHebdoHeures: 'Repos cas 4 (h)',
+  ferieCommeWeekend: 'Férié en semaine = week-end', lundiPentecoteFerie: 'Lundi de Pentecôte férié',
+};
+
+let state = { vendredi: '2027-01-08', hdeb: '08:00', hfin: '15:00', inters: PRESETS[0].inters.map(([d, f]) => ({ d, f })), params: { ...PARAMS_DEFAUT }, preset: 0 };
+try { const s = JSON.parse(localStorage.getItem('simu-astreinte-v1')); if (s && s.inters) state = { ...state, ...s, params: { ...PARAMS_DEFAUT, ...s.params } }; } catch (e) {}
+const save = () => { try { localStorage.setItem('simu-astreinte-v1', JSON.stringify(state)); } catch (e) {} };
+
+$('presets').innerHTML = PRESETS.map((p, i) => `<button data-p="${i}">${esc(p.nom)}</button>`).join('');
+$('params').innerHTML = Object.entries(PARAM_LABELS).map(([k, l]) => typeof PARAMS_DEFAUT[k] === 'boolean'
+  ? `<label class="f" style="flex-direction:row;display:flex;gap:8px;align-items:center"><input type="checkbox" data-k="${k}" style="min-height:auto;width:20px;height:20px">${esc(l)}</label>`
+  : `<label class="f">${esc(l)}<input type="number" step="0.25" data-k="${k}"></label>`).join('');
+
+function syncInputs() {
+  $('vendredi').value = state.vendredi; $('hdeb').value = state.hdeb; $('hfin').value = state.hfin;
+  for (const el of $('params').querySelectorAll('[data-k]')) {
+    const v = state.params[el.dataset.k];
+    if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
+  }
+  for (const b of $('presets').children) b.classList.toggle('on', +b.dataset.p === state.preset);
+  $('inters').innerHTML = state.inters.map((x, i) => `<div class="it">
+    <label class="f">Départ<input type="datetime-local" data-i="${i}" data-c="d" value="${esc(x.d)}"></label>
+    <label class="f">Retour<input type="datetime-local" data-i="${i}" data-c="f" value="${esc(x.f)}"></label>
+    <button data-del="${i}" aria-label="Supprimer la sortie ${i + 1}">✕</button></div>`).join('') || '<p class="mute">Aucune sortie saisie.</p>';
+}
+
+function render() {
+  const horaires = horairesFixes(state.hdeb || '08:00', state.hfin || '16:30');
+  const inters = state.inters.filter((x) => x.d && x.f).map((x) => ({ debut: x.d, fin: x.f }));
+  let r;
+  try { r = evaluerSemaine({ semaineDebut: state.vendredi, horaires, interventions: inters, params: state.params }); }
+  catch (e) { $('frise').textContent = 'Erreur : ' + e.message; return; }
+
+  $('frise').innerHTML = r.fenetres.map((f) => {
+    const t0 = +f.debut, t1 = Math.max(+f.fin, +f.reprise), span = t1 - t0;
+    const pct = (a, b) => `left:${((Math.max(a, t0) - t0) / span * 100).toFixed(2)}%;width:${((Math.min(b, t1) - Math.max(a, t0)) / span * 100).toFixed(2)}%`;
+    let nuits = '';
+    for (let d = ajouterJours(jour(f.debut), -1); d <= new Date(t1); d = ajouterJours(d, 1)) {
+      const a = +aHeure(d, state.params.nuitDebut), b = +aHeure(ajouterJours(d, 1), state.params.nuitFin);
+      if (b > t0 && a < t1) nuits += `<i style="${pct(a, b)}"></i>`;
+    }
+    const sorties = f.interventions.map((it) => `<em style="${pct(+it.debut, +it.fin)}" title="${esc(fmt(it.debut) + ' → ' + fmt(it.fin))}"></em>`).join('');
+    const retard = f.reprise > f.fin ? `<s style="${pct(+f.fin, +f.reprise)}"></s>` : '';
+    const badge = !f.interventions.length ? '<span class="badge b-none">aucune sortie</span>'
+      : f.cas ? `<span class="badge b-cas">${esc(f.cas.libelle.split(' — ')[0])} · ${f.dureeRepos} h</span>` : '<span class="badge b-ok">reprise normale</span>';
+    const titre = f.type === 'weekend' ? 'Week-end' : `Nuit du ${f.debut.toLocaleDateString('fr-FR', { weekday: 'long' })}`;
+    return `<div class="row">
+      <div class="lab"><b>${esc(titre)}${f.ferie ? ' · férié' : ''}</b><span>${esc(fmt(f.debut))} → ${esc(fmt(f.fin))}</span></div>
+      <div><div class="bar">${nuits}${retard}${sorties}</div></div>
+      <div class="res">${badge}<div>Reprise : <b>${esc(fmt(f.reprise))}</b></div></div></div>`;
+  }).join('');
+
+  const t = r.totaux;
+  $('kpis').innerHTML = [
+    [t.nbSorties, 'sorties'], [fmtH(t.heures), 'heures d’intervention'], [fmtH(t.jour), 'dont jour'],
+    [fmtH(t.nuit), 'dont nuit'], [fmtH(t.dimFerie), 'dont dimanche / férié'], [t.nbRepos, 'repos obligatoires'],
+  ].map(([v, l]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
+  $('anomalies').innerHTML = r.anomalies.map((a) => `<div class="anom">${a.index != null ? `Sortie ${a.index + 1} : ` : ''}${esc(a.message)}</div>`).join('');
+
+  $('tbody').innerHTML = r.fenetres.map((f) => `<tr>
+    <td>${esc(f.type === 'weekend' ? 'Week-end' : 'Semaine')}${f.ferie ? ' (férié)' : ''}<br><span class="mute">${esc(fmt(f.debut))} → ${esc(fmt(f.fin))}</span></td>
+    <td>${f.interventions.length || ''}</td>
+    <td>${f.interventions.length ? esc(fmtH(f.reposMax)) + (f.reposReduit ? ` <span class="mute">(réduit n°${f.rangReposReduit})</span>` : '') : ''}</td>
+    <td>${f.interventions.length ? esc(fmtH(f.heuresNuit)) : ''}</td>
+    <td>${f.interventions.length ? esc(f.cas ? f.cas.libelle : (f.type === 'weekend' ? 'RHC 24 h respecté' : 'Aucun cas')) : ''}</td>
+    <td>${f.interventions.length ? esc(fmt(f.reprise)) : ''}</td></tr>`).join('');
+}
+
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el.id === 'vendredi' || el.id === 'hdeb' || el.id === 'hfin') { state[el.id] = el.value; state.preset = -1; }
+  else if (el.dataset.k) { const k = el.dataset.k; state.params[k] = el.type === 'checkbox' ? el.checked : Number(el.value); }
+  else if (el.dataset.i != null) { state.inters[+el.dataset.i][el.dataset.c] = el.value; state.preset = -1; }
+  else return;
+  for (const b of $('presets').children) b.classList.toggle('on', +b.dataset.p === state.preset);
+  save(); render();
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.p != null) {
+    const p = PRESETS[+b.dataset.p];
+    state = { ...state, vendredi: '2027-01-08', hdeb: p.hdeb, hfin: p.hfin, inters: p.inters.map(([d, f]) => ({ d, f })), preset: +b.dataset.p };
+  } else if (b.dataset.del != null) { state.inters.splice(+b.dataset.del, 1); }
+  else if (b.id === 'add') {
+    const last = state.inters[state.inters.length - 1];
+    const base = last && last.f ? parseLocal(last.f) : aHeure(ajouterJours(parseLocal(state.vendredi), 3), 22);
+    const d = new Date(+base + 3600e3 * (last ? 20 : 0));
+    state.inters.push({ d: isoLocal(d), f: isoLocal(new Date(+d + 2 * 3600e3)) });
+  } else if (b.id === 'clear') { state.inters = []; }
+  else return;
+  state.preset = b.dataset.p != null ? +b.dataset.p : -1;
+  save(); syncInputs(); render();
+});
+syncInputs(); render();
+}
+</script>
+</body>
+</html>

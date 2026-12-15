@@ -169,3 +169,37 @@ test('Régime canicule : horaires 6h → 13h sur la période, fenêtres décalé
   assert.equal(f.reposMax, 10);
   assert.equal(f.cas, null);
 });
+
+test("Prise d'astreinte du vendredi à l'heure de référence du régime (15h01), agent en 16h30", () => {
+  const r = evaluerSemaine({ semaineDebut: VENDREDI, horaires: CLASSIQUE, priseAstreinte: () => '15:01',
+    interventions: [{ debut: '2027-01-08T15:30', fin: '2027-01-08T16:00' }] });
+  assert.equal(iso(r.fenetres[0].debut), '2027-01-08T15:01');
+  assert.equal(r.anomalies.length, 0);
+  assert.equal(iso(r.fenetres[1].debut), '2027-01-11T16:30');
+});
+
+const AVEC_PAUSE = () => ({ debut: '07:50', fin: '16:30', pauseDebut: '12:00', pauseFin: '13:30' });
+test('Pause déjeuner : sortie de 12h à 12h45 = astreinte, sans anomalie ni repos', () => {
+  const r = evaluerSemaine({ semaineDebut: VENDREDI, horaires: AVEC_PAUSE, priseAstreinte: () => '15:01',
+    interventions: [{ debut: '2027-01-13T12:00', fin: '2027-01-13T12:45' }] });
+  assert.equal(r.anomalies.length, 0);
+  const p = r.fenetres.find((f) => f.type === 'pause' && f.interventions.length);
+  assert.equal(iso(p.debut), '2027-01-13T12:00');
+  assert.equal(p.cas, null);
+  assert.equal(r.totaux.jour, 0.75);
+});
+test('Pause déjeuner : le vendredi de début appartient à la semaine précédente, celui de fin à la semaine', () => {
+  const r = evaluerSemaine({ semaineDebut: VENDREDI, horaires: AVEC_PAUSE, priseAstreinte: () => '15:01', interventions: [] });
+  const pauses = r.fenetres.filter((f) => f.type === 'pause').map((f) => iso(f.debut).slice(0, 10));
+  assert.deepEqual(pauses, ['2027-01-11', '2027-01-12', '2027-01-13', '2027-01-14', '2027-01-15']);
+});
+test('Pause déjeuner : sortie qui déborde sur l\'après-midi = alerte', () => {
+  const r = evaluerSemaine({ semaineDebut: VENDREDI, horaires: AVEC_PAUSE, priseAstreinte: () => '15:01',
+    interventions: [{ debut: '2027-01-13T12:30', fin: '2027-01-13T14:00' }] });
+  assert.equal(r.anomalies[0].niveau, 'alerte');
+});
+test('Pause déjeuner : sans effet sur le Cas 3 (les pauses ne comptent pas comme repos réduit)', () => {
+  const r = evaluerSemaine({ semaineDebut: VENDREDI, horaires: AVEC_PAUSE, priseAstreinte: () => '15:01', interventions: [
+    { debut: '2027-01-11T22:00', fin: '2027-01-12T00:30' }, { debut: '2027-01-12T12:00', fin: '2027-01-12T12:30' }] });
+  assert.equal(r.fenetres.filter((f) => f.cas).length, 0);
+});

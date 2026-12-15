@@ -23,6 +23,19 @@ python3 scripts/generer_seed.py ref.json # régénère les seeds depuis le class
 node scripts/build-demo.mjs   # régénère demo/index.html après modification du moteur
 ```
 
+## Niveaux d'astreinte
+- **Encadrant d'astreinte** : reçoit les alarmes et gère à distance ; il note ses périodes de gestion longues comme des sorties.
+- **Astreinte technique** : intervient sur le terrain.
+- L'astreinte de direction n'est pas suivie. L'électroméca n'a pas d'encadrant propre (gérée par les encadrants AEP et EU).
+- Le niveau d'un agent est défini par unité (Administration → Personnes) ; chaque unité indique combien d'encadrants et de techniciens sont d'astreinte par semaine (Planning).
+- Mêmes règles de repos pour les deux niveaux.
+
+## Sorties en cours
+- L'agent note son départ d'un bouton (« Je pars en intervention ») ; l'heure de retour reste vide jusqu'à « Je suis rentré(e) ».
+- L'encadrant voit les sorties en cours de son unité sur l'accueil (rafraîchi chaque minute). Au-delà du délai d'alerte (règles, 4 h par défaut), la sortie passe en alerte : appeler l'agent, puis noter l'heure.
+- Une semaine ne peut pas être validée tant qu'une sortie est en cours.
+- Cette alerte est un outil de suivi, pas un dispositif de protection du travailleur isolé (PTI/DATI).
+
 ## Règles appliquées
 
 - **Fenêtre de semaine** : de la fin de poste à la prise de poste du jour travaillé suivant.
@@ -30,6 +43,7 @@ node scripts/build-demo.mjs   # régénère demo/index.html après modification 
 - **Cas 2** (prioritaire) : en semaine, repos continu max < 7 h → 11 h de repos.
 - **Cas 1** : en semaine, heures de nuit (22h–7h) **cumulées** sur la fenêtre > 4 h → 11 h.
 - **Cas 3** : en semaine, 2e fenêtre de la semaine avec repos max dans [7 h ; 9 h[ → 11 h.
+- **Pause déjeuner** (si définie pour le profil et le régime) : période d'astreinte ; une sortie y est payée mais n'intervient pas dans les repos.
 - **Cas 4** : le week-end, pas de repos continu de 24 h entre fin de poste du vendredi et prise de poste du lundi → 35 h.
 - Le repos court à partir de la fin de la dernière sortie de la fenêtre.
 - Une sortie = départ du domicile → retour au domicile.
@@ -56,7 +70,7 @@ node scripts/build-demo.mjs   # régénère demo/index.html après modification 
 
 **Installation sur Supabase**
 1. Créer le projet en région **eu-west-3 (Paris)**.
-2. Dans l’éditeur SQL, exécuter dans l’ordre : `001_schema.sql`, `002_fonctions_securite.sql`, `seed/01_referentiel.sql`, puis `003_durcissement.sql`.
+2. Dans l’éditeur SQL, exécuter dans l’ordre : `001_schema.sql`, `002_fonctions_securite.sql`, `seed/01_referentiel.sql`, puis `003_durcissement.sql`, `004_comptes_manuels.sql`, `005_pause_dejeuner.sql`, `006_agents_par_semaine.sql`, `007_niveaux_astreinte.sql` et `008_sorties_en_cours_droits.sql`.
 3. Compléter `02_agents.local.sql` (noms, emails), vérifier les homonymes signalés, puis l'exécuter.
 4. Se déclarer admin : `update personnes set role = 'admin', email = 'prenom.nom@paysvoironnais.com' where …;`
 5. Authentication : activer la connexion par lien magique (email), garder les inscriptions ouvertes (le déclencheur refuse toute adresse non enregistrée), renseigner l'URL du site.
