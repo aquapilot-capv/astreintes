@@ -205,6 +205,30 @@ async function vuePlanning(params) {
         <td>${a ? (verrou ? '<span class="badge b-val">validée</span>' : '<span class="badge b-gris">planifiée</span>') : ''}</td>
         <td>${a ? `<a class="btn" href="#/semaine/${a.id}">Ouvrir</a>` : ''}</td></tr>`;
     }).join('')}</tbody></table></div>`;
+  // Validation groupée des semaines terminées de l'unité
+  const limite = M.ymd(M.ajouterJours(v, -7));   // semaines dont le vendredi de fin est passé
+  const aValider = await api.liste('astreintes', { eq: { unite_id: uid, statut: 'planifiee' }, lte: { semaine_debut: limite } });
+  if (aValider.length) {
+    $('#vue').insertAdjacentHTML('beforeend', `<section class="carte"><h2>Semaines terminées à valider</h2>
+      <p>${aValider.length} semaine(s) terminée(s) de ${esc(nomU(uid))} ne sont pas encore validées. Les bilans et l’export paie ne comptent que les semaines validées.</p>
+      <p class="ligne"><button class="pri" id="valtout">Valider les semaines sans erreur</button></p><div id="valres"></div></section>`);
+    $('#valtout').onclick = async (ev) => {
+      const b = ev.currentTarget;
+      if (b.dataset.conf !== '1') { b.dataset.conf = '1'; b.textContent = `Confirmer : figer ${aValider.length} semaine(s) au plus`; return; }
+      b.disabled = true; b.textContent = 'Validation en cours…';
+      const inters = await api.liste('interventions', { in: { astreinte_id: aValider.map((a) => a.id) } });
+      let ok = 0; const refus = [];
+      for (const a of aValider) {
+        const r = calculer(a, inters.filter((i) => i.astreinte_id === a.id));
+        const err = r.anomalies.filter((x) => x.niveau === 'erreur');
+        if (err.length) { refus.push(a); continue; }
+        if (await tenter(() => api.maj('astreintes', { id: a.id }, { statut: 'validee', resultat: JSON.parse(JSON.stringify(instantane(r))), regles_id: r.reglesId }))) ok++;
+      }
+      toast(`${ok} semaine(s) validée(s).`);
+      $('#valres').innerHTML = refus.length ? `<p>À corriger avant validation (sortie en dehors des périodes d’astreinte) :</p><ul>${refus.map((a) => `<li><a href="#/semaine/${a.id}">${esc(nomP(a.personne_id))} — semaine du ${esc(fmtJ(a.semaine_debut))}</a></li>`).join('')}</ul>` : '';
+      b.textContent = 'Terminé';
+    };
+  }
   for (const sel of document.querySelectorAll('select[data-s]')) {
     sel.onchange = async () => {
       const id = sel.dataset.a, pid = sel.value;
@@ -596,7 +620,7 @@ async function demarrer() {
     if (!E.session) return vueConnexion();
     await chargerTout();
     if (!E.moi) { await api.deconnexion(); return vueConnexion('Votre compte n’est pas enregistré ou a été désactivé. Contactez un administrateur.'); }
-    $('#qui').innerHTML = `<span>${esc(nomP(E.moi.id))} · ${esc(ROLES[role()])}</span><a class="btn" href="#/mot-de-passe" style="min-height:36px;border-color:#555">Mot de passe</a><button id="deco">Déconnexion</button>`;
+    $('#qui').innerHTML = `<span>${esc(nomP(E.moi.id))} · ${esc(ROLES[role()])}</span><a class="btn" href="#/mot-de-passe" style="min-height:36px;border-color:#555;background:transparent;color:inherit">Mot de passe</a><button id="deco">Déconnexion</button>`;
     $('#deco').onclick = async () => { await api.deconnexion(); location.hash = ''; location.reload(); };
     window.onhashchange = router;
     router();
