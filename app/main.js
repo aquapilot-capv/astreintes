@@ -536,7 +536,7 @@ async function vueAdminPersonnes(params) {
   await chargerPersonnes();
   const sel = params.get('id');
   const q = (params.get('q') || '').toLowerCase();
-  const ps = [...E.personnes.values()].filter((p) => !q || `${p.prenom} ${p.nom} ${p.email || ''}`.toLowerCase().includes(q));
+  const ps = [...E.personnes.values()].filter((p) => !q || `${p.prenom} ${p.nom} ${p.email || ''} ${(p.alias || []).join(' ')}`.toLowerCase().includes(q));
   const p = sel === 'nouveau' ? { prenom: '', nom: '', email: '', role: 'agent', actif: true } : E.personnes.get(sel);
   const af = (pid) => E.affect.filter((a) => a.personne_id === pid);
   const form = p ? `<form id="fp" class="carte"><h2>${p.id ? esc(nomP(p.id)) : 'Nouvelle personne'}</h2>
@@ -545,6 +545,8 @@ async function vueAdminPersonnes(params) {
     <div class="ligne" style="margin-top:10px"><label class="f">Rôle<select id="role">${Object.entries(ROLES).map(([k, l]) => `<option value="${k}" ${p.role === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f">Profil horaire<select id="profil"><option value="">—</option>${E.ref.profils_horaires.map((x) => `<option value="${x.id}" ${p.profil_id === x.id ? 'selected' : ''}>${esc(x.code + ' — ' + x.nom)}</option>`).join('')}</select></label>
       <label class="f">Prise de poste spécifique<input type="time" id="hd" value="${hm(p.prise_poste_specifique)}"></label><label class="f">Fin de poste spécifique<input type="time" id="hf" value="${hm(p.fin_poste_specifique)}"></label></div>
+    <label class="f" style="margin-top:10px">Variantes du nom (séparées par des virgules)<input id="alias" value="${esc((p.alias || []).join(', '))}" placeholder="ex. Boubou, JPJB, Pat"></label>
+    <p class="mute petit" style="margin-top:4px">Surnoms ou autres écritures utilisés dans les plannings : ils permettent de reconnaître la personne à l’import CSV. Si vous changez le prénom ou le nom, l’ancienne écriture est ajoutée ici automatiquement.</p>
     <h3 style="margin-top:14px">Unités</h3>
     <div class="scroll"><table><thead><tr><th>Unité</th><th>Fait l’astreinte</th><th>Niveau d’astreinte</th><th>Gère l’unité dans l’appli</th></tr></thead><tbody>
       ${E.ref.unites.map((u) => { const x = af(p.id).find((a) => a.unite_id === u.id); return `<tr><td>${esc(u.nom)}</td>
@@ -557,7 +559,7 @@ async function vueAdminPersonnes(params) {
     <p class="ligne"><button class="pri" type="submit">Enregistrer</button><a class="btn" href="#/admin/personnes">Fermer</a></p></form>` : '';
   $('#vue').innerHTML = ongletsAdmin('personnes') + form + `<div class="carte"><div class="ligne"><label class="f">Rechercher<input id="q" value="${esc(q)}"></label><a class="btn pri" href="#/admin/personnes?id=nouveau">Nouvelle personne</a></div>
     <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>Nom</th><th>Rôle</th><th>Profil</th><th>Unités</th><th>Compte</th></tr></thead><tbody>
-    ${ps.map((x) => `<tr class="clic" data-id="${x.id}" style="${x.actif ? '' : 'opacity:.5'}"><td><a href="#/admin/personnes?id=${x.id}">${esc(nomP(x.id))}</a><div class="mute petit">${esc(x.email || 'pas d’email')}</div></td>
+    ${ps.map((x) => `<tr class="clic" data-id="${x.id}" style="${x.actif ? '' : 'opacity:.5'}"><td><a href="#/admin/personnes?id=${x.id}">${esc(nomP(x.id))}</a><div class="mute petit">${esc(x.email || 'pas d’email')}${(x.alias || []).length ? ' · aussi : ' + esc(x.alias.join(', ')) : ''}</div></td>
       <td>${ROLES[x.role]}</td><td>${esc(E.ref.profils_horaires.find((y) => y.id === x.profil_id)?.code || '')}</td>
       <td>${af(x.id).map((a) => esc(E.ref.unites.find((u) => u.id === a.unite_id)?.code) + (a.niveau === 'encadrant' ? ' encadrant' : '') + (a.est_encadrant ? ' (gère)' : '')).join(', ')}</td>
       <td>${x.auth_user_id ? '<span class="badge b-ok">activé</span>' : '<span class="badge b-gris">jamais connecté</span>'}</td></tr>`).join('')}
@@ -570,6 +572,13 @@ async function vueAdminPersonnes(params) {
     if (!!hd !== !!hf) return toast('Renseignez les deux horaires spécifiques, ou aucun.', true);
     const ligne = { prenom: $('#prenom').value.trim(), nom: $('#nom').value.trim(), email: $('#email').value.trim().toLowerCase() || null, role: $('#role').value,
       profil_id: Number($('#profil').value) || null, prise_poste_specifique: hd || null, fin_poste_specifique: hf || null, actif: $('#actif').checked };
+    // variantes du nom : saisies + ancienne écriture si le prénom ou le nom change
+    const variantes = $('#alias').value.split(',').map((x) => x.trim()).filter(Boolean);
+    if (p.id) {
+      const ancien = `${p.prenom} ${p.nom || ''}`.trim(), nouveau = `${ligne.prenom} ${ligne.nom}`.trim();
+      if (ancien && normCle(ancien) !== normCle(nouveau)) { variantes.push(ancien); if (p.prenom && normCle(p.prenom) !== normCle(ligne.prenom)) variantes.push(p.prenom); }
+    }
+    ligne.alias = [...new Map(variantes.filter((v) => normCle(v) && normCle(v) !== normCle(`${ligne.prenom} ${ligne.nom}`)).map((v) => [normCle(v), v])).values()];
     const r = await tenter(() => (p.id ? api.maj('personnes', { id: p.id }, ligne).then((x) => x[0]) : api.inserer('personnes', ligne)));
     if (!r) return;
     const pid = p.id || r.id;
