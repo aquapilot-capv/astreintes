@@ -289,11 +289,11 @@ async function vuePlanning(params) {
   };
   const colonnes = postes.map((p) => ({ id: p.id, titre: p.libelle, poste: p, nb: p.actif ? p.nb : 0 }))
     .concat(sansPoste ? [{ id: null, titre: 'Sans poste', poste: { niveau: 'technique' }, nb: 0 }] : []);
-  $('#vue').innerHTML = `<h1>Planning d’astreinte</h1>
+  $('#vue').innerHTML = `<div class="tete-fixe"><h1>Planning d’astreinte</h1>
     <div class="onglets">${us.map((u) => `<a href="#/planning?u=${u.id}&y=${an}" class="${u.id === uid ? 'on' : ''}" style="border-left:6px solid ${coulU(u.id)}">${esc(u.nom)}</a>`).join('')}</div>
     <div class="ligne" style="margin-bottom:12px"><label class="f" style="flex:0 0 140px">Année<select id="an">${[an - 1, an, an + 1].map((y) => `<option ${y === an ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
       <button type="button" id="ici">Semaine en cours</button>
-      ${estAdmin() ? '<a class="btn" href="#/admin/planning">Importer / exporter un planning (CSV)</a>' : ''}</div>
+      ${estAdmin() ? '<a class="btn" href="#/admin/planning">Importer / exporter un planning (CSV)</a>' : ''}</div></div>
     <div class="carte scroll" style="border-top:6px solid ${coulU(uid)}"><table class="stack"><thead><tr><th>Semaine</th>${colonnes.map((c) => `<th>${esc(c.titre)}${c.poste.niveau === 'encadrant' ? ' <span class="mute petit">(encadrant)</span>' : ''}</th>`).join('')}<th>État</th><th></th></tr></thead><tbody>
     ${semaines.map((s) => {
       const liste = as.filter((x) => x.semaine_debut === s);
@@ -1010,7 +1010,10 @@ const ROUTES = [
   { re: /^#\/admin\/postes/, vue: vueAdminPostes, si: estAdmin },
   { re: /^#\/admin/, vue: vueAdminPersonnes, nav: 'Administration', lien: '#/admin/personnes', si: estAdmin },
 ];
+const majHauteurBarre = () => document.documentElement.style.setProperty('--barre-h', ($('.barre')?.offsetHeight || 0) + 'px');
+addEventListener('resize', majHauteurBarre);
 async function router() {
+  majHauteurBarre();
   const h = location.hash || '#/';
   const [chemin, qs] = h.split('?');
   const r = ROUTES.find((x) => x.re.test(chemin) && (!x.si || x.si())) || ROUTES[0];

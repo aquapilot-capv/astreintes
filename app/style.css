@@ -88,3 +88,10 @@ tr.clic{cursor:pointer}tr.clic:hover{background:var(--rest)}
 .pastille{display:inline-flex;align-items:center;gap:6px;font-weight:500;color:var(--ink)}
 .pastille::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--u)}
 [hidden]{display:none!important}
+
+/* Planning : titre, unités, année et boutons restent visibles sous le menu */
+.tete-fixe{position:sticky;top:var(--barre-h,60px);z-index:40;background:var(--bg);margin:-20px -16px 12px;padding:12px 16px 4px;box-shadow:0 6px 8px -8px rgb(0 0 0/.35)}
+.tete-fixe h1{margin:0 0 8px;font-size:28px}
+.tete-fixe .ligne{margin-bottom:8px!important}
+tr[id^="sem-"]{scroll-margin-top:260px}
+@media(max-width:700px){.tete-fixe h1{font-size:22px}}
