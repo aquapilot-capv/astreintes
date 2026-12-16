@@ -85,3 +85,5 @@ tr.clic{cursor:pointer}tr.clic:hover{background:var(--rest)}
 .connexion{max-width:440px;margin:8vh auto}
 @media(max-width:700px){.barre{gap:4px 10px}.barre nav{order:3;flex-basis:100%;flex-wrap:nowrap;overflow-x:auto}.barre nav a{flex:none}#qui span{display:none}}
 @media(max-width:600px){.sortie{grid-template-columns:minmax(0,1fr)}.sortie .act{flex-wrap:wrap}}
+.pastille{display:inline-flex;align-items:center;gap:6px;font-weight:500;color:var(--ink)}
+.pastille::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--u)}

@@ -27,6 +27,7 @@
       const row = { ...l };
       if (t === 'interventions') { if (row.retour && new Date(row.retour) <= new Date(row.depart)) throw new Error('Le retour doit être après le départ.'); if (overlap(row)) throw new Error('Cette sortie chevauche une autre sortie du même agent.'); }
       if (['astreintes', 'interventions', 'personnes'].includes(t)) row.id = uid();
+      if (t === 'astreintes' && (D.astreintes || []).some((a) => a.personne_id === row.personne_id && a.semaine_debut === row.semaine_debut)) throw new Error('Cet agent est déjà d’astreinte cette semaine (dans une autre unité ?).');
       else if (!('id' in row) && t !== 'affectations' && t !== 'jours_feries' && t !== 'horaires_profil') row.id = seq++;
       if (t === 'astreintes') row.statut = row.statut || 'planifiee';
       if (t === 'personnes') row.actif = row.actif ?? true;
@@ -34,6 +35,7 @@
       if (['communes', 'sites', 'types_intervention'].includes(t)) row.actif = true;
       (D[t] = D[t] || []).push(row); return clone(row);
     },
+    async insererPlusieurs(t, lignes) { const out = []; for (const l of lignes) out.push(await this.inserer(t, l)); return out; },
     async maj(t, eq, patch) {
       window.__API_LOG__.push(['maj', t, eq, patch]);
       const rows = (D[t] || []).filter((x) => match(x, { eq }));

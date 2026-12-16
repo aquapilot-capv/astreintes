@@ -30,6 +30,15 @@ node scripts/build-demo.mjs   # régénère demo/index.html après modification 
 - Le niveau d'un agent est défini par unité (Administration → Personnes) ; chaque unité indique combien d'encadrants et de techniciens sont d'astreinte par semaine (Planning).
 - Mêmes règles de repos pour les deux niveaux.
 
+## Postes et planning annuel
+- Chaque unité a ses **postes** (Administration → Unités et postes) : encadrement AEP / EU / abonnés, STEU, réseau EU, agent exploitation eau, électroméca, agents travaux (2), agent compteur. Chaque poste a un niveau, un nombre de personnes par semaine et l'intitulé de sa colonne dans le listing annuel.
+- L'agent **réseau EU** sert aussi l'astreinte abonnés (boîtes de branchement) : les encadrants abonnés gèrent donc aussi l'assainissement, comme les encadrants AEP et EU l'électroméca.
+- Chaque unité a une **couleur**, modifiable au même endroit.
+- **Planning** : une année entière par unité, une colonne par poste, ouverture sur la semaine en cours.
+- **Import annuel** (Administration → Planning annuel) : enregistrer l'onglet `Listing_Astreintes` du classeur de planning en CSV, le charger, vérifier l'aperçu, associer les noms non reconnus (mémorisés pour la suite), importer. Les semaines validées ou contenant des sorties ne sont jamais écrasées.
+- **Export** au même format : sert de modèle vide pour une nouvelle année.
+- Limite : une personne n'a qu'un poste par semaine (une semaine où un encadrant fait aussi « agents travaux » est signalée à l'import).
+
 ## Sorties en cours
 - L'agent note son départ d'un bouton (« Je pars en intervention ») ; l'heure de retour reste vide jusqu'à « Je suis rentré(e) ».
 - L'encadrant voit les sorties en cours de son unité sur l'accueil (rafraîchi chaque minute). Au-delà du délai d'alerte (règles, 4 h par défaut), la sortie passe en alerte : appeler l'agent, puis noter l'heure.
@@ -70,7 +79,7 @@ node scripts/build-demo.mjs   # régénère demo/index.html après modification 
 
 **Installation sur Supabase**
 1. Créer le projet en région **eu-west-3 (Paris)**.
-2. Dans l’éditeur SQL, exécuter dans l’ordre : `001_schema.sql`, `002_fonctions_securite.sql`, `seed/01_referentiel.sql`, puis `003_durcissement.sql`, `004_comptes_manuels.sql`, `005_pause_dejeuner.sql`, `006_agents_par_semaine.sql`, `007_niveaux_astreinte.sql` et `008_sorties_en_cours_droits.sql`.
+2. Dans l’éditeur SQL, exécuter dans l’ordre : `001_schema.sql`, `002_fonctions_securite.sql`, `seed/01_referentiel.sql`, puis `003_durcissement.sql`, `004_comptes_manuels.sql`, `005_pause_dejeuner.sql`, `006_agents_par_semaine.sql`, `007_niveaux_astreinte.sql`, `008_sorties_en_cours_droits.sql` et `009_postes_couleurs.sql`.
 3. Compléter `02_agents.local.sql` (noms, emails), vérifier les homonymes signalés, puis l'exécuter.
 4. Se déclarer admin : `update personnes set role = 'admin', email = 'prenom.nom@paysvoironnais.com' where …;`
 5. Authentication : activer la connexion par lien magique (email), garder les inscriptions ouvertes (le déclencheur refuse toute adresse non enregistrée), renseigner l'URL du site.

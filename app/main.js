@@ -35,15 +35,20 @@ const unitesGerables = () => E.ref.unites.filter((u) => peutGerer(u.id));
 const unitesVisibles = () => (['admin', 'paie'].includes(role()) ? E.ref.unites : unitesGerables());
 const nomP = (id) => { const p = E.personnes.get(id); return p ? `${p.prenom} ${p.nom || ''}`.trim() : '—'; };
 const nomU = (id) => E.ref.unites.find((u) => u.id === id)?.nom || '—';
+const coulU = (id) => E.ref.unites.find((u) => u.id === id)?.couleur || '#5c6066';
+const posteDe = (a) => E.ref.postes.find((p) => p.id === a.poste_id);
+const libPoste = (a) => posteDe(a)?.libelle || NIV[a.niveau || 'technique'];
+const pastille = (uid, txt) => `<span class="pastille" style="--u:${coulU(uid)}">${esc(txt ?? nomU(uid))}</span>`;
 
 async function chargerTout() {
   const uid = E.session.user.id;
   E.moi = (await api.liste('personnes', { eq: { auth_user_id: uid } }))[0] || null;
   if (!E.moi) return;
-  const tables = ['unites', 'regimes', 'periodes_regime', 'profils_horaires', 'horaires_profil', 'jours_feries', 'regles_versions', 'communes', 'sites', 'types_intervention'];
+  const tables = ['unites', 'postes', 'regimes', 'periodes_regime', 'profils_horaires', 'horaires_profil', 'jours_feries', 'regles_versions', 'communes', 'sites', 'types_intervention'];
   const res = await Promise.all(tables.map((t) => api.liste(t)));
   tables.forEach((t, i) => (E.ref[t] = res[i]));
   E.ref.unites.sort((a, b) => a.id - b.id);
+  E.ref.postes.sort((a, b) => a.ordre - b.ordre);
   E.ref.regles_versions.sort((a, b) => (a.date_effet < b.date_effet ? 1 : -1));
   E.ref.feries = new Set(E.ref.jours_feries.map((f) => f.jour));
   await chargerPersonnes();
@@ -190,7 +195,7 @@ async function vueAccueil() {
         <div class="statut-repos repos">Partie le ${esc(fmt(o.depart))} · depuis ${esc(fmtH(dureeDepuis(o.depart)))}</div>
         <label class="f">Commentaire (facultatif)<textarea id="com-${o.id}">${esc(o.commentaire_agent || '')}</textarea></label>
         <p><button class="pri" data-rentre="${o.id}" style="font-size:18px;min-height:56px">${enc ? 'J’ai terminé' : 'Je suis rentré(e) chez moi'}</button></p></section>`
-      : `<section class="carte"><h2>${esc(NIV[a.niveau || 'technique'])} — ${esc(nomU(a.unite_id))}</h2>
+      : `<section class="carte" style="border-left:6px solid ${coulU(a.unite_id)}"><h2>${esc(libPoste(a))} — ${esc(nomU(a.unite_id))}</h2>
         <label class="f">Commentaire (facultatif)<input id="com-part-${a.id}" placeholder="ex. appel supervision, PR Volouise"></label>
         <p><button class="pri" data-part="${a.id}" style="font-size:18px;min-height:56px">${enc ? 'Je commence une gestion d’intervention' : 'Je pars en intervention'}</button></p>
         <p class="mute petit">${enc ? 'À utiliser quand la gestion à distance (téléphone, supervision, coordination) devient longue ou contraignante. L’heure de début est notée maintenant.' : 'L’heure de départ est notée maintenant. Vous noterez l’heure de retour en rentrant.'}</p></section>`;
@@ -215,8 +220,8 @@ async function vueAccueil() {
     const courante = a.semaine_debut === semaines[1];
     if (!courante && !rep) return '';
     const enSortie = ouvertes.some((i) => i.astreinte_id === a.id);
-    return `<a class="carte" style="display:block;text-decoration:none" href="#/semaine/${a.id}">
-      <div class="mute petit">${esc(nomU(a.unite_id))} · ${esc(NIV[a.niveau || 'technique'])} · semaine du ${esc(fmtJ(a.semaine_debut))}</div>
+    return `<a class="carte" style="display:block;text-decoration:none;border-left:6px solid ${coulU(a.unite_id)}" href="#/semaine/${a.id}">
+      <div class="mute petit">${pastille(a.unite_id)} ${esc(libPoste(a))} · semaine du ${esc(fmtJ(a.semaine_debut))}</div>
       <h2 style="margin:2px 0">${esc(nomP(a.personne_id))}</h2>
       <div class="statut-repos ${rep || enSortie ? 'repos' : ''}">${enSortie ? 'En intervention' : rep ? `En repos jusqu’à ${esc(fmt(rep.reprise))}` : 'Disponible'}</div>
       <div class="mute petit">${r.totaux.nbSorties} sortie(s) · ${esc(fmtH(r.totaux.heures))} · ${a.statut === 'validee' ? 'semaine validée' : 'en cours'}</div></a>`;
@@ -243,43 +248,55 @@ async function vueAccueil() {
 }
 
 // ---------------------------------------------------------------- vues : planning
+function semainesDeLAnnee(an) {
+  const out = []; const fin = new Date(an, 11, 31);
+  for (let d = vendrediDe(new Date(an, 0, 1)); d <= fin; d = M.ajouterJours(d, 7)) out.push(M.ymd(d));
+  return out;
+}
 async function vuePlanning(params) {
   const us = unitesGerables();
-  if (!us.length) return ($('#vue').innerHTML = '<p>Vous n’encadrez aucune unité.</p>');
+  if (!us.length) return ($('#vue').innerHTML = '<p>Vous ne gérez aucune unité.</p>');
   const uid = Number(params.get('u')) || us[0].id;
   const v = vendrediDe(new Date());
-  const semaines = Array.from({ length: 17 }, (_, i) => M.ymd(M.ajouterJours(v, 7 * (i - 4))));
+  const an = Number(params.get('y')) || new Date().getFullYear();
+  const semaines = semainesDeLAnnee(an);
   const as = await api.liste('astreintes', { eq: { unite_id: uid }, gte: { semaine_debut: semaines[0] }, lte: { semaine_debut: semaines.at(-1) } });
-  const agentsNiv = (niv) => E.affect.filter((a) => a.unite_id === uid && a.fait_astreinte && (a.niveau || 'technique') === niv)
-    .map((a) => E.personnes.get(a.personne_id)).filter((p) => p?.actif).sort((a, b) => a.prenom.localeCompare(b.prenom));
-  const unite = E.ref.unites.find((u) => u.id === uid);
-  const NB = { encadrant: unite?.nb_encadrants ?? 1, technique: unite?.nb_techniques ?? 1 };
-  const niveaux = ['encadrant', 'technique'].filter((n) => NB[n] > 0 || as.some((x) => x.niveau === n));
-  const opts = (liste, sel, pris) => `<option value="">— personne —</option>` + liste.map((p) =>
-    `<option value="${p.id}" ${p.id === sel ? 'selected' : ''} ${pris.includes(p.id) && p.id !== sel ? 'disabled' : ''}>${esc(nomP(p.id))}</option>`).join('')
-    + (sel && !liste.some((p) => p.id === sel) ? `<option value="${sel}" selected>${esc(nomP(sel))}</option>` : '');
-  const nbSel = (k, val) => `<label class="f" style="flex:0 0 220px">${k === 'nb_encadrants' ? 'Encadrants d’astreinte' : 'Agents d’astreinte technique'} par semaine<select data-nb="${k}">${[0, 1, 2, 3, 4].map((n) => `<option ${n === val ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+  const postes = E.ref.postes.filter((p) => p.unite_id === uid && (p.actif || as.some((a) => a.poste_id === p.id)));
+  const sansPoste = as.some((a) => !a.poste_id);
+  const agentsUnite = E.affect.filter((a) => a.unite_id === uid && a.fait_astreinte).map((a) => ({ p: E.personnes.get(a.personne_id), niv: a.niveau || 'technique' }))
+    .filter((x) => x.p?.actif).sort((a, b) => nomP(a.p.id).localeCompare(nomP(b.p.id)));
+  const opts = (poste, sel, pris) => {
+    const o = (x) => `<option value="${x.p.id}" ${x.p.id === sel ? 'selected' : ''} ${pris.includes(x.p.id) && x.p.id !== sel ? 'disabled' : ''}>${esc(nomP(x.p.id))}</option>`;
+    const memes = agentsUnite.filter((x) => x.niv === poste.niveau), autres = agentsUnite.filter((x) => x.niv !== poste.niveau);
+    return `<option value="">— personne —</option><optgroup label="${esc(NIV[poste.niveau])}">${memes.map(o).join('')}</optgroup>`
+      + (autres.length ? `<optgroup label="Autres agents de l’unité">${autres.map(o).join('')}</optgroup>` : '')
+      + (sel && !agentsUnite.some((x) => x.p.id === sel) ? `<option value="${sel}" selected>${esc(nomP(sel))}</option>` : '');
+  };
+  const colonnes = postes.map((p) => ({ id: p.id, titre: p.libelle, poste: p, nb: p.actif ? p.nb : 0 }))
+    .concat(sansPoste ? [{ id: null, titre: 'Sans poste', poste: { niveau: 'technique' }, nb: 0 }] : []);
   $('#vue').innerHTML = `<h1>Planning d’astreinte</h1>
-    <div class="onglets">${us.map((u) => `<a href="#/planning?u=${u.id}" class="${u.id === uid ? 'on' : ''}">${esc(u.nom)}</a>`).join('')}</div>
-    ${estAdmin() ? `<div class="ligne carte">${nbSel('nb_encadrants', NB.encadrant)}${nbSel('nb_techniques', NB.technique)}</div>` : ''}
-    <div class="carte scroll"><table class="stack"><thead><tr><th>Semaine</th>${niveaux.map((n) => `<th>${NIV[n]}</th>`).join('')}<th>État</th><th></th></tr></thead><tbody>
+    <div class="onglets">${us.map((u) => `<a href="#/planning?u=${u.id}&y=${an}" class="${u.id === uid ? 'on' : ''}" style="border-left:6px solid ${coulU(u.id)}">${esc(u.nom)}</a>`).join('')}</div>
+    <div class="ligne" style="margin-bottom:12px"><label class="f" style="flex:0 0 140px">Année<select id="an">${[an - 1, an, an + 1].map((y) => `<option ${y === an ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+      <a class="btn" href="#/planning?u=${uid}&y=${new Date().getFullYear()}&ici=1">Semaine en cours</a>
+      ${estAdmin() ? '<a class="btn" href="#/admin/planning">Importer / exporter un planning (CSV)</a>' : ''}</div>
+    <div class="carte scroll" style="border-top:6px solid ${coulU(uid)}"><table class="stack"><thead><tr><th>Semaine</th>${colonnes.map((c) => `<th>${esc(c.titre)}${c.poste.niveau === 'encadrant' ? ' <span class="mute petit">(encadrant)</span>' : ''}</th>`).join('')}<th>État</th><th></th></tr></thead><tbody>
     ${semaines.map((s) => {
       const liste = as.filter((x) => x.semaine_debut === s);
       const pris = liste.map((x) => x.personne_id);
-      const cellule = (niv) => {
-        const deCeNiveau = liste.filter((x) => (x.niveau || 'technique') === niv).sort((x, y) => nomP(x.personne_id).localeCompare(nomP(y.personne_id)));
-        const places = Array.from({ length: Math.max(NB[niv], deCeNiveau.length) }, (_, k) => deCeNiveau[k] || null);
-        return `<td><div class="ligne" style="gap:6px">${places.map((a, k) => `<select data-s="${s}" data-n="${niv}" data-a="${a?.id || ''}" ${a?.statut === 'validee' ? 'disabled' : ''} aria-label="${NIV[niv]} ${k + 1} semaine du ${esc(s)}">${opts(agentsNiv(niv), a?.personne_id, pris)}</select>`).join('') || '<span class="mute">—</span>'}</div></td>`;
+      const cellule = (c) => {
+        const ici = liste.filter((x) => (x.poste_id ?? null) === c.id).sort((x, y) => nomP(x.personne_id).localeCompare(nomP(y.personne_id)));
+        const places = Array.from({ length: Math.max(c.nb, ici.length) }, (_, k) => ici[k] || null);
+        return `<td><div class="ligne" style="gap:6px">${places.map((a, k) => `<select data-s="${s}" data-p="${c.id ?? ''}" data-a="${a?.id || ''}" ${a?.statut === 'validee' || c.id === null ? 'disabled' : ''} aria-label="${esc(c.titre)} ${k + 1} semaine du ${esc(s)}">${opts(c.poste, a?.personne_id, pris)}</select>`).join('') || '<span class="mute">—</span>'}</div></td>`;
       };
       const toutes = liste.length && liste.every((x) => x.statut === 'validee');
-      return `<tr${s === M.ymd(v) ? ' style="background:var(--rest)"' : ''}><td>${esc(fmtJ(s))} → ${esc(fmtJ(M.ajouterJours(M.parseLocal(s), 7)))}</td>
-        ${niveaux.map(cellule).join('')}
+      return `<tr id="sem-${s}"${s === M.ymd(v) ? ' style="background:var(--rest);box-shadow:inset 4px 0 0 var(--acc)"' : ''}><td>${esc(fmtJ(s))} → ${esc(fmtJ(M.ajouterJours(M.parseLocal(s), 7)))}</td>
+        ${colonnes.map(cellule).join('')}
         <td>${liste.length ? (toutes ? '<span class="badge b-val">validée</span>' : liste.some((x) => x.statut === 'validee') ? '<span class="badge b-gris">en partie validée</span>' : '<span class="badge b-gris">planifiée</span>') : ''}</td>
         <td><div class="ligne" style="gap:6px">${liste.map((a) => `<a class="btn" href="#/semaine/${a.id}">${liste.length > 1 ? esc(E.personnes.get(a.personne_id)?.prenom || 'Ouvrir') : 'Ouvrir'}</a>`).join('')}</div></td></tr>`;
     }).join('')}</tbody></table></div>`;
-  for (const sel of document.querySelectorAll('select[data-nb]')) sel.onchange = async () => {
-    if (await tenter(() => api.maj('unites', { id: uid }, { [sel.dataset.nb]: Number(sel.value) }), 'Enregistré.')) { E.ref.unites = (await api.liste('unites')).sort((a, b) => a.id - b.id); vuePlanning(params); }
-  };
+  $('#an').onchange = () => (location.hash = `#/planning?u=${uid}&y=${$('#an').value}`);
+  const ligneIci = document.getElementById('sem-' + M.ymd(v));
+  if (ligneIci && (an === new Date().getFullYear())) setTimeout(() => ligneIci.scrollIntoView({ block: 'center' }), 50);
   // Validation groupée des semaines terminées de l'unité
   const limite = M.ymd(M.ajouterJours(v, -7));   // semaines dont le vendredi de fin est passé
   const aValider = await api.liste('astreintes', { eq: { unite_id: uid, statut: 'planifiee' }, lte: { semaine_debut: limite } });
@@ -315,7 +332,8 @@ async function vuePlanning(params) {
         if (n.length) { toast('Des sorties sont saisies sur cette semaine : supprimez-les d’abord.', true); return vuePlanning(params); }
         ok = await tenter(() => api.suppr('astreintes', { id }), 'Semaine libérée.');
       } else if (id) ok = await tenter(() => api.maj('astreintes', { id }, { personne_id: pid }), 'Planning mis à jour.');
-      else if (pid) ok = await tenter(() => api.inserer('astreintes', { personne_id: pid, unite_id: uid, semaine_debut: sel.dataset.s, niveau: sel.dataset.n }), 'Astreinte planifiée.');
+      else if (pid) { const po = E.ref.postes.find((p) => p.id === Number(sel.dataset.p));
+        ok = await tenter(() => api.inserer('astreintes', { personne_id: pid, unite_id: uid, semaine_debut: sel.dataset.s, poste_id: po?.id ?? null, niveau: po?.niveau || 'technique' }), 'Astreinte planifiée.'); }
       vuePlanning(params);
     };
   }
@@ -337,8 +355,8 @@ async function vueSemaine(id) {
   const rep = reposEnCours(r);
 
   $('#vue').innerHTML = `
-    <div class="mute">${esc(nomU(a.unite_id))} · semaine du ${esc(fmtJ(a.semaine_debut))} au ${esc(fmtJ(M.ajouterJours(M.parseLocal(a.semaine_debut), 7)))}</div>
-    <h1>${esc(nomP(a.personne_id))} <span class="badge b-gris">${esc(NIV[a.niveau || 'technique'])}</span> ${a.statut === 'validee' ? '<span class="badge b-val">validée</span>' : ''}</h1>
+    <div class="mute">${pastille(a.unite_id)} semaine du ${esc(fmtJ(a.semaine_debut))} au ${esc(fmtJ(M.ajouterJours(M.parseLocal(a.semaine_debut), 7)))}</div>
+    <h1>${esc(nomP(a.personne_id))} <span class="badge b-gris">${esc(libPoste(a))}</span> ${a.statut === 'validee' ? '<span class="badge b-val">validée</span>' : ''}</h1>
     ${a.niveau === 'encadrant' ? '<p class="mute petit">Encadrant d’astreinte : notez ici les périodes de gestion (téléphone, supervision, coordination) quand elles deviennent longues ou contraignantes. Elles comptent pour les repos et le paiement comme une sortie.</p>' : ''}
     ${rep ? `<div class="statut-repos repos">En repos obligatoire jusqu’à ${esc(fmt(rep.reprise))}</div>` : ''}
     ${a.statut === 'validee' ? `<p class="mute petit">Validée par ${esc(nomP(a.valide_par))} le ${esc(fmt(a.valide_le))}</p>` : ''}
@@ -511,7 +529,7 @@ async function vueBilans(params) {
 }
 
 // ---------------------------------------------------------------- vues : administration
-const ongletsAdmin = (on) => `<h1>Administration</h1><div class="onglets">${[['personnes', 'Personnes'], ['horaires', 'Horaires et régimes'], ['regles', 'Règles'], ['feries', 'Jours fériés'], ['referentiels', 'Sites et types']]
+const ongletsAdmin = (on) => `<h1>Administration</h1><div class="onglets">${[['personnes', 'Personnes'], ['planning', 'Planning annuel (CSV)'], ['postes', 'Unités et postes'], ['horaires', 'Horaires et régimes'], ['regles', 'Règles'], ['feries', 'Jours fériés'], ['referentiels', 'Sites et types']]
   .map(([k, l]) => `<a href="#/admin/${k}" class="${k === on ? 'on' : ''}">${l}</a>`).join('')}</div>`;
 
 async function vueAdminPersonnes(params) {
@@ -685,6 +703,197 @@ async function vueAdminReferentiels(params) {
   };
 }
 
+
+// ---------------------------------------------------------------- administration : unités et postes
+async function vueAdminPostes() {
+  const champ = (p, k, type = 'text', extra = '') => `<input type="${type}" data-po="${p.id}" data-k="${k}" value="${esc(p[k] ?? '')}" ${extra} aria-label="${k}">`;
+  $('#vue').innerHTML = ongletsAdmin('postes') + E.ref.unites.map((u) => `<section class="carte" style="border-left:6px solid ${u.couleur}">
+    <div class="ligne" style="justify-content:space-between;align-items:center"><h2 style="margin:0">${esc(u.nom)}</h2>
+      <label class="f" style="flex:0 0 140px">Couleur<input type="color" data-uc="${u.id}" value="${u.couleur}" style="padding:2px;height:44px"></label></div>
+    <div class="scroll"><table><thead><tr><th>Poste</th><th>Niveau</th><th class="n">Personnes / semaine</th><th>Intitulé de colonne dans le listing CSV</th><th class="n">Ordre</th><th>Actif</th></tr></thead><tbody>
+    ${E.ref.postes.filter((p) => p.unite_id === u.id).map((p) => `<tr><td>${champ(p, 'libelle')}</td>
+      <td><select data-po="${p.id}" data-k="niveau" aria-label="niveau">${Object.entries(NIV).map(([k, l]) => `<option value="${k}" ${p.niveau === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+      <td>${champ(p, 'nb', 'number', 'min="0" max="6" style="max-width:90px"')}</td><td>${champ(p, 'entete_csv')}</td><td>${champ(p, 'ordre', 'number', 'style="max-width:80px"')}</td>
+      <td><input type="checkbox" data-po="${p.id}" data-k="actif" ${p.actif ? 'checked' : ''} aria-label="actif"></td></tr>`).join('') || '<tr><td colspan="6" class="mute">Aucun poste.</td></tr>'}
+    </tbody></table></div>
+    <form class="ligne" data-ajout="${u.id}" style="margin-top:10px"><label class="f">Nouveau poste<input name="libelle" required placeholder="ex. Agent réseau AEP"></label>
+      <label class="f" style="flex:0 0 190px">Niveau<select name="niveau">${Object.entries(NIV).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label><button class="pri">Ajouter</button></form>
+  </section>`).join('') + `<p class="mute petit">L’intitulé de colonne doit correspondre exactement à l’en-tête de la colonne dans l’onglet Listing_Astreintes (majuscules et accents indifférents). Désactivez un poste plutôt que de le supprimer : l’historique est conservé.</p>`;
+  const recharger = async () => { E.ref.postes = (await api.liste('postes')).sort((a, b) => a.ordre - b.ordre); E.ref.unites = (await api.liste('unites')).sort((a, b) => a.id - b.id); };
+  for (const el of document.querySelectorAll('[data-po]')) el.onchange = async () => {
+    const k = el.dataset.k; const val = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value.trim() || null;
+    if (k === 'libelle' && !val) return toast('Le libellé est obligatoire.', true);
+    if (await tenter(() => api.maj('postes', { id: Number(el.dataset.po) }, { [k]: val }), 'Enregistré.')) await recharger();
+  };
+  for (const el of document.querySelectorAll('[data-uc]')) el.onchange = async () => {
+    if (await tenter(() => api.maj('unites', { id: Number(el.dataset.uc) }, { couleur: el.value }), 'Couleur enregistrée.')) { await recharger(); vueAdminPostes(); }
+  };
+  for (const f of document.querySelectorAll('form[data-ajout]')) f.onsubmit = async (e) => {
+    e.preventDefault();
+    const ordre = Math.max(0, ...E.ref.postes.map((p) => p.ordre)) + 1;
+    const code = 'P_' + Date.now().toString(36).toUpperCase();
+    if (await tenter(() => api.inserer('postes', { unite_id: Number(f.dataset.ajout), code, libelle: f.libelle.value.trim(), niveau: f.niveau.value, nb: 1, ordre }), 'Poste ajouté.')) { await recharger(); vueAdminPostes(); }
+  };
+}
+
+// ---------------------------------------------------------------- administration : planning annuel (CSV)
+const normTxt = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const normCle = (t) => normTxt(t).replace(/ /g, '');
+function lireCsv(texte) {
+  const premiere = texte.split(/\r?\n/)[0] || '';
+  const sep = [';', '\t', ','].sort((a, b) => premiere.split(b).length - premiere.split(a).length)[0];
+  const lignes = []; let ligne = [], champ = '', guil = false;
+  for (let i = 0; i < texte.length; i++) {
+    const c = texte[i];
+    if (guil) { if (c === '"') { if (texte[i + 1] === '"') { champ += '"'; i++; } else guil = false; } else champ += c; }
+    else if (c === '"') guil = true;
+    else if (c === sep) { ligne.push(champ); champ = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && texte[i + 1] === '\n') i++; ligne.push(champ); lignes.push(ligne); ligne = []; champ = ''; }
+    else champ += c;
+  }
+  if (champ || ligne.length) { ligne.push(champ); lignes.push(ligne); }
+  return lignes.map((l) => l.map((x) => x.trim()));
+}
+function lireDate(t) {
+  let m = String(t).match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+  m = String(t).match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); if (m) return new Date(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[2] - 1, +m[1]);
+  return null;
+}
+const decouperNoms = (cell) => String(cell || '').split(/\s*(?:,|;|_\s|_|\/|\s+et\s+)\s*/).map((x) => x.trim()).filter(Boolean);
+
+function indexNoms() {
+  const idx = new Map(); const ajoute = (k, id) => { k = normCle(k); if (!k) return; if (!idx.has(k)) idx.set(k, new Set()); idx.get(k).add(id); };
+  for (const p of E.personnes.values()) {
+    if (!p.actif) continue;
+    ajoute(`${p.prenom} ${p.nom}`, p.id); ajoute(`${p.nom} ${p.prenom}`, p.id); ajoute(p.prenom, p.id);
+    for (const a of p.alias || []) ajoute(a, p.id);
+  }
+  return idx;
+}
+function resoudre(nom, uniteId, idx) {
+  const cands = [...(idx.get(normCle(nom)) || [])];
+  if (cands.length === 1) return cands[0];
+  const dansUnite = cands.filter((id) => E.affect.some((a) => a.personne_id === id && a.unite_id === uniteId));
+  return dansUnite.length === 1 ? dansUnite[0] : null;
+}
+
+async function vueAdminPlanning(params) {
+  const an = Number(params.get('y')) || new Date().getFullYear() + 1;
+  await chargerPersonnes();
+  $('#vue').innerHTML = ongletsAdmin('planning') + `
+    <section class="carte"><h2>Importer un planning annuel</h2>
+      <p>Dans le classeur du planning, ouvrez l’onglet <b>Listing_Astreintes</b>, puis <i>Fichier → Enregistrer sous… → Texte CSV</i> (séparateur « ; », jeu de caractères UTF-8 de préférence). Chargez ce fichier ci-dessous : rien n’est enregistré avant votre confirmation.</p>
+      <p class="mute petit">Colonnes attendues : « Date début » (le samedi ou le vendredi de la semaine), puis une colonne par poste dont l’intitulé correspond à la colonne « Intitulé CSV » de l’onglet Unités et postes. Plusieurs noms dans une case : séparez-les par une virgule. Les autres colonnes (ex. Direction Service) sont ignorées.</p>
+      <label class="f">Fichier CSV<input type="file" id="fic" accept=".csv,text/csv,text/plain"></label>
+      <div id="apercu"></div></section>
+    <section class="carte"><h2>Exporter un planning</h2>
+      <p>Produit un fichier au même format, à rouvrir dans le tableur ou à réimporter. Pour une année vide, il sert de modèle.</p>
+      <div class="ligne"><label class="f" style="flex:0 0 140px">Année<select id="anx">${[an - 2, an - 1, an, an + 1].map((y) => `<option ${y === an - 1 ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+      <button class="pri" id="exp">Télécharger le CSV</button></div></section>`;
+
+  $('#exp').onclick = async () => {
+    const y = Number($('#anx').value), sems = semainesDeLAnnee(y);
+    const postes = E.ref.postes.filter((p) => p.actif);
+    const as = await api.liste('astreintes', { gte: { semaine_debut: sems[0] }, lte: { semaine_debut: sems.at(-1) } });
+    const fr = (d) => d.toLocaleDateString('fr-FR');
+    const cel = (x) => `"${String(x).replace(/"/g, '""')}"`;
+    const lignes = [['Semaine', 'Date début', 'Date fin', ...postes.map((p) => p.entete_csv || p.libelle)].map(cel).join(';')];
+    sems.forEach((s, i) => {
+      const v = M.parseLocal(s);
+      lignes.push([i + 1, fr(M.ajouterJours(v, 1)), fr(M.ajouterJours(v, 7)),
+        ...postes.map((p) => as.filter((a) => a.semaine_debut === s && a.poste_id === p.id).map((a) => nomP(a.personne_id)).join(', '))].map(cel).join(';'));
+    });
+    const blob = new Blob(['﻿' + lignes.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const l = document.createElement('a'); l.href = URL.createObjectURL(blob); l.download = `Planning_astreintes_${y}.csv`; l.click();
+    setTimeout(() => URL.revokeObjectURL(l.href), 1000);
+  };
+
+  $('#fic').onchange = async () => {
+    const f = $('#fic').files[0]; if (!f) return;
+    const buf = await f.arrayBuffer();
+    let texte; try { texte = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { texte = new TextDecoder('windows-1252').decode(buf); }
+    texte = texte.replace(/^﻿/, '');
+    const lignes = lireCsv(texte);
+    const iEntete = lignes.findIndex((l) => l.some((c) => normCle(c) === 'datedebut'));
+    if (iEntete < 0) return ($('#apercu').innerHTML = '<div class="anom">Colonne « Date début » introuvable : est-ce bien l’onglet Listing_Astreintes ?</div>');
+    const entete = lignes[iEntete]; const colDate = entete.findIndex((c) => normCle(c) === 'datedebut');
+    const colonnes = entete.map((c, j) => ({ j, titre: c, poste: E.ref.postes.find((p) => p.actif && normCle(p.entete_csv || p.libelle) === normCle(c)) }));
+    const ignorees = colonnes.filter((c) => !c.poste && c.j !== colDate && c.titre && !['semaine', 'datefin'].includes(normCle(c.titre)));
+    const idx = indexNoms();
+    const affect = []; const inconnus = new Map(); const semainesVues = new Set();
+    for (const l of lignes.slice(iEntete + 1)) {
+      const d = lireDate(l[colDate]); if (!d) continue;
+      const sem = M.ymd(vendrediDe(d)); semainesVues.add(sem);
+      for (const c of colonnes.filter((x) => x.poste)) for (const nom of decouperNoms(l[c.j])) {
+        const pid = resoudre(nom, c.poste.unite_id, idx);
+        affect.push({ sem, poste: c.poste, nom, pid });
+        if (!pid) { const k = nom + '|' + c.poste.unite_id; inconnus.set(k, { nom, unite: c.poste.unite_id, n: (inconnus.get(k)?.n || 0) + 1 }); }
+      }
+    }
+    const sems = [...semainesVues].sort();
+    if (!sems.length) return ($('#apercu').innerHTML = '<div class="anom">Aucune semaine lue : vérifiez le format des dates (jj/mm/aaaa).</div>');
+    const choixPers = (uid) => `<option value="">— ignorer ce nom —</option>` + [...E.personnes.values()].filter((p) => p.actif)
+      .sort((a, b) => (E.affect.some((x) => x.personne_id === b.id && x.unite_id === uid) - E.affect.some((x) => x.personne_id === a.id && x.unite_id === uid)) || nomP(a.id).localeCompare(nomP(b.id)))
+      .map((p) => `<option value="${p.id}">${esc(nomP(p.id))}</option>`).join('');
+    $('#apercu').innerHTML = `<h3 style="margin-top:14px">Aperçu</h3>
+      <p>${sems.length} semaines, du ${esc(fmtJ(sems[0]))} au ${esc(fmtJ(sems.at(-1)))} · ${affect.length} affectations lues.</p>
+      <div class="scroll"><table><thead><tr><th>Colonne du fichier</th><th>Poste</th><th class="n">Affectations</th></tr></thead><tbody>
+      ${colonnes.filter((c) => c.poste).map((c) => `<tr><td>${esc(c.titre)}</td><td>${pastille(c.poste.unite_id, c.poste.libelle)}</td><td class="n">${affect.filter((a) => a.poste === c.poste).length}</td></tr>`).join('')}
+      </tbody></table></div>
+      ${ignorees.length ? `<p class="mute petit">Colonnes ignorées : ${ignorees.map((c) => esc(c.titre)).join(', ')}.</p>` : ''}
+      ${inconnus.size ? `<h3>Noms non reconnus (${inconnus.size})</h3><p class="mute petit">Choisissez la personne correspondante. Cochez « mémoriser » pour que ce nom soit reconnu aux prochains imports.</p>
+        <div class="scroll"><table><thead><tr><th>Nom dans le fichier</th><th>Unité</th><th class="n">Fois</th><th>Personne</th><th>Mémoriser</th></tr></thead><tbody>
+        ${[...inconnus.entries()].map(([k, x]) => `<tr><td>${esc(x.nom)}</td><td>${pastille(x.unite)}</td><td class="n">${x.n}</td><td><select data-inc="${esc(k)}">${choixPers(x.unite)}</select></td><td><input type="checkbox" data-mem="${esc(k)}" checked aria-label="mémoriser ${esc(x.nom)}"></td></tr>`).join('')}
+        </tbody></table></div>` : '<p class="badge b-ok">Tous les noms sont reconnus.</p>'}
+      <label class="c" style="margin-top:12px"><input type="checkbox" id="rempl" checked> Remplacer le planning existant de ces semaines pour ces postes (les semaines validées ou avec des sorties sont toujours conservées)</label>
+      <p><button class="pri" id="go">Importer le planning</button></p><div id="res"></div>`;
+
+    $('#go').onclick = async () => {
+      const b = $('#go'); b.disabled = true; b.textContent = 'Import en cours…';
+      // correspondances choisies à la main (et mémorisées en alias si demandé)
+      for (const sel of document.querySelectorAll('[data-inc]')) {
+        if (!sel.value) continue;
+        const k = sel.dataset.inc;
+        for (const a of affect) if (!a.pid && a.nom + '|' + a.poste.unite_id === k) a.pid = sel.value;
+        if (document.querySelector(`[data-mem="${CSS.escape(k)}"]`)?.checked) {
+          const p = E.personnes.get(sel.value), nom = k.split('|')[0];
+          if (p && !(p.alias || []).includes(nom)) await tenter(() => api.maj('personnes', { id: p.id }, { alias: [...(p.alias || []), nom] }));
+        }
+      }
+      const aFaire = affect.filter((a) => a.pid);
+      const existantes = await api.liste('astreintes', { gte: { semaine_debut: sems[0] }, lte: { semaine_debut: sems.at(-1) } });
+      const rapport = []; let crees = 0, maj = 0, suppr = 0;
+      const voulu = new Set(aFaire.map((a) => `${a.pid}|${a.sem}`));
+      if ($('#rempl').checked) {
+        const postesFichier = new Set(colonnes.filter((c) => c.poste).map((c) => c.poste.id));
+        const candidates = existantes.filter((x) => postesFichier.has(x.poste_id) && semainesVues.has(x.semaine_debut) && x.statut !== 'validee' && !voulu.has(`${x.personne_id}|${x.semaine_debut}`));
+        const avecSorties = candidates.length ? new Set((await api.liste('interventions', { in: { astreinte_id: candidates.map((x) => x.id) } })).map((i) => i.astreinte_id)) : new Set();
+        for (const x of candidates) {
+          if (avecSorties.has(x.id)) { rapport.push(`Conservée (sorties saisies) : ${nomP(x.personne_id)}, semaine du ${fmtJ(x.semaine_debut)}`); continue; }
+          if (await tenter(() => api.suppr('astreintes', { id: x.id }))) { suppr++; existantes.splice(existantes.indexOf(x), 1); }
+        }
+      }
+      const nouvelles = []; const dejaVu = new Set();
+      for (const a of aFaire) {
+        const cle = `${a.pid}|${a.sem}`; if (dejaVu.has(cle)) { rapport.push(`Doublon dans le fichier : ${nomP(a.pid)}, semaine du ${fmtJ(a.sem)}`); continue; } dejaVu.add(cle);
+        const ex = existantes.find((x) => x.personne_id === a.pid && x.semaine_debut === a.sem);
+        if (!ex) nouvelles.push({ personne_id: a.pid, unite_id: a.poste.unite_id, semaine_debut: a.sem, poste_id: a.poste.id, niveau: a.poste.niveau, commentaire: 'Import planning CSV' });
+        else if (ex.unite_id !== a.poste.unite_id) rapport.push(`Conflit : ${nomP(a.pid)} est déjà d’astreinte en ${nomU(ex.unite_id)} la semaine du ${fmtJ(a.sem)} (fichier : ${a.poste.libelle})`);
+        else if (ex.poste_id !== a.poste.id) { if (await tenter(() => api.maj('astreintes', { id: ex.id }, { poste_id: a.poste.id, niveau: a.poste.niveau }))) maj++; }
+      }
+      for (let i = 0; i < nouvelles.length; i += 200) {
+        const lot = nouvelles.slice(i, i + 200);
+        if (await tenter(() => api.insererPlusieurs('astreintes', lot))) crees += lot.length;
+      }
+      const ignores = affect.filter((a) => !a.pid).length;
+      toast(`Planning importé : ${crees} créées, ${maj} mises à jour, ${suppr} retirées.`);
+      $('#res').innerHTML = `<div class="carte" style="background:var(--rest)"><b>${crees}</b> semaines créées · <b>${maj}</b> mises à jour · <b>${suppr}</b> retirées${ignores ? ` · ${ignores} noms ignorés` : ''}.
+        ${rapport.length ? `<ul>${rapport.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}</div>`;
+      b.textContent = 'Terminé';
+    };
+  };
+}
+
 // ---------------------------------------------------------------- routeur
 const ROUTES = [
   { re: /^#\/?$/, vue: vueAccueil, nav: 'Aujourd’hui', lien: '#/' },
@@ -697,6 +906,8 @@ const ROUTES = [
   { re: /^#\/admin\/regles/, vue: vueAdminRegles, si: estAdmin },
   { re: /^#\/admin\/feries/, vue: vueAdminFeries, si: estAdmin },
   { re: /^#\/admin\/referentiels/, vue: vueAdminReferentiels, si: estAdmin },
+  { re: /^#\/admin\/planning/, vue: vueAdminPlanning, si: estAdmin },
+  { re: /^#\/admin\/postes/, vue: vueAdminPostes, si: estAdmin },
   { re: /^#\/admin/, vue: vueAdminPersonnes, nav: 'Administration', lien: '#/admin/personnes', si: estAdmin },
 ];
 async function router() {
