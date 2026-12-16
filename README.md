@@ -24,7 +24,7 @@ node scripts/build-demo.mjs   # régénère demo/index.html après modification 
 ```
 
 ## Niveaux d'astreinte
-- **Encadrant d'astreinte** : reçoit les alarmes et gère à distance ; il note ses périodes de gestion longues comme des sorties.
+- **Encadrant d'astreinte** : reçoit les alarmes et gère à distance ; il note ses périodes de gestion longues comme des interventions.
 - **Astreinte technique** : intervient sur le terrain.
 - L'astreinte de direction n'est pas suivie. L'électroméca n'a pas d'encadrant propre (gérée par les encadrants AEP et EU).
 - Le niveau d'un agent est défini par unité (Administration → Personnes) ; chaque unité indique combien d'encadrants et de techniciens sont d'astreinte par semaine (Planning).
@@ -35,22 +35,22 @@ node scripts/build-demo.mjs   # régénère demo/index.html après modification 
 - L'agent **réseau EU** sert aussi l'astreinte abonnés (boîtes de branchement) : les encadrants abonnés gèrent donc aussi l'assainissement, comme les encadrants AEP et EU l'électroméca.
 - Chaque unité a une **couleur**, modifiable au même endroit.
 - **Planning** : une année entière par unité, une colonne par poste, ouverture sur la semaine en cours.
-- **Import annuel** (Administration → Planning annuel) : enregistrer l'onglet `Listing_Astreintes` du classeur de planning en CSV, le charger, vérifier l'aperçu, associer les noms non reconnus (mémorisés pour la suite), importer. Les semaines validées ou contenant des sorties ne sont jamais écrasées.
+- **Import annuel** (Administration → Planning annuel) : enregistrer l'onglet `Listing_Astreintes` du classeur de planning en CSV, le charger, vérifier l'aperçu, associer les noms non reconnus (mémorisés pour la suite), importer. Les semaines validées ou contenant des interventions ne sont jamais écrasées.
 - **Export** au même format : sert de modèle vide pour une nouvelle année.
 - Limite : une personne n'a qu'un poste par semaine (une semaine où un encadrant fait aussi « agents travaux » est signalée à l'import).
 
 ## Sites et ouvrages
 - Chaque ouvrage a un domaine (eau potable / assainissement), un type (PR, Usine, Bassin d'orage / Regard, Réservoir, Source, Station, Usine), un secteur facultatif (UD en assainissement) et un nom.
-- Saisie d'une sortie : listes en cascade domaine → type → secteur → ouvrage, filtrées selon l'unité (AEP : eau potable ; EU : assainissement ; abonnés et électroméca : les deux), plus la commune et un champ libre.
+- Saisie d'une intervention : listes en cascade domaine → type → secteur → ouvrage, filtrées selon l'unité (AEP : eau potable ; EU : assainissement ; abonnés et électroméca : les deux), plus la commune et un champ libre.
 - Administration → Sites et types → Sites : ajout, renommage, changement de type ou de secteur, désactivation.
 
 ## Équipe d'astreinte
-L'accueil affiche les personnes d'astreinte de la semaine dans les unités qui travaillent ensemble : deux unités sont liées quand un même encadrant les gère (ex. électroméca ↔ AEP et EU, abonnés ↔ EU). Un agent n'y voit que les noms et postes (fonction `equipe_astreinte`), jamais les sorties des autres.
+L'accueil affiche les personnes d'astreinte de la semaine dans les unités qui travaillent ensemble : deux unités sont liées quand un même encadrant les gère (ex. électroméca ↔ AEP et EU, abonnés ↔ EU). Un agent n'y voit que les noms et postes (fonction `equipe_astreinte`), jamais les interventions des autres.
 
-## Sorties en cours
+## Interventions en cours
 - L'agent note son départ d'un bouton (« Je pars en intervention ») ; l'heure de retour reste vide jusqu'à « Je suis rentré(e) ».
-- L'encadrant voit les sorties en cours de son unité sur l'accueil (rafraîchi chaque minute). Au-delà du délai d'alerte (règles, 4 h par défaut), la sortie passe en alerte : appeler l'agent, puis noter l'heure.
-- Une semaine ne peut pas être validée tant qu'une sortie est en cours.
+- L'encadrant voit les interventions en cours de son unité sur l'accueil (rafraîchi chaque minute). Au-delà du délai d'alerte (règles, 4 h par défaut), l’intervention passe en alerte : appeler l'agent, puis noter l'heure.
+- Une semaine ne peut pas être validée tant qu'une intervention est en cours.
 - Cette alerte est un outil de suivi, pas un dispositif de protection du travailleur isolé (PTI/DATI).
 
 ## Règles appliquées
@@ -60,10 +60,10 @@ L'accueil affiche les personnes d'astreinte de la semaine dans les unités qui t
 - **Cas 2** (prioritaire) : en semaine, repos continu max < 7 h → 11 h de repos.
 - **Cas 1** : en semaine, heures de nuit (22h–7h) **cumulées** sur la fenêtre > 4 h → 11 h.
 - **Cas 3** : en semaine, 2e fenêtre de la semaine avec repos max dans [7 h ; 9 h[ → 11 h.
-- **Pause déjeuner** (si définie pour le profil et le régime) : période d'astreinte ; une sortie y est payée mais n'intervient pas dans les repos.
+- **Pause déjeuner** (si définie pour le profil et le régime) : période d'astreinte ; une intervention y est payée mais n'intervient pas dans les repos.
 - **Cas 4** : le week-end, pas de repos continu de 24 h entre fin de poste du vendredi et prise de poste du lundi → 35 h.
 - Le repos court à partir de la fin de la dernière sortie de la fenêtre.
-- Une sortie = départ du domicile → retour au domicile.
+- Une intervention = départ du domicile → retour au domicile.
 - Ventilation paie sans double compte : dimanche/férié > nuit > jour.
 - Fériés calculés (Pâques, Ascension, Pentecôte) ; un férié en semaine allonge la fenêtre jusqu'au jour travaillé suivant.
 - Tous les seuils sont des paramètres (`PARAMS_DEFAUT`), destinés à être stockés en base avec une date d'effet.
@@ -80,7 +80,7 @@ L'accueil affiche les personnes d'astreinte de la semaine dans les unités qui t
 
 **Garde-fous intégrés à la base** (impossible à contourner depuis l'interface) :
 - connexion réservée aux personnes enregistrées par un admin, adresse `@paysvoironnais.com` obligatoire ;
-- une semaine d'astreinte commence un vendredi ; un agent ne peut pas avoir deux sorties qui se chevauchent ; retour après départ, 24 h maximum ;
+- une semaine d'astreinte commence un vendredi ; un agent ne peut pas avoir deux interventions qui se chevauchent ; retour après départ, 24 h maximum ;
 - une semaine validée est figée avec l'instantané du calcul et la version des règles ; seul un admin peut la rouvrir ;
 - deux périodes de régime (classique / orange / rouge) ne peuvent pas se chevaucher ;
 - toute création, modification ou suppression est tracée dans `journal` (qui, quand, avant, après).
@@ -105,7 +105,7 @@ Elle s'installe sur téléphone comme une appli (menu du navigateur → « Ajout
 |---|---|---|
 | Aujourd'hui | tous | agent d'astreinte de la semaine, « disponible » ou « en repos jusqu'à… » |
 | Planning | encadrant, admin | 17 semaines (4 passées, 12 à venir) par unité, choix de l'agent |
-| Semaine | tous (selon droits) | frise, cas déclenchés, heures de reprise, saisie des sorties, validation |
+| Semaine | tous (selon droits) | frise, cas déclenchés, heures de reprise, saisie des interventions, validation |
 | Mes astreintes | tous | historique personnel |
 | Bilans | encadrant, paie, admin | heures par mois, camembert des cas de repos et des types d'intervention, par unité, par agent, export CSV pour la paie |
 | Administration | admin | personnes et unités, horaires par profil et régime, calendrier canicule, règles versionnées, fériés, sites/communes/types |

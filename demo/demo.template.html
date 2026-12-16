@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simulateur de repos d'astreinte</title>
-<meta name="claude:search" content="Simulateur qui calcule les repos compensateurs dus après des interventions d'astreinte. On saisit les horaires de poste et les sorties de la semaine, la page affiche chaque nuit et le week-end sur une frise, le cas de repos déclenché et l'heure de reprise. Outil de vérification d'un moteur de règles, style instrument de mesure gris aluminium et orange.">
+<meta name="claude:search" content="Simulateur qui calcule les repos compensateurs dus après des interventions d'astreinte. On saisit les horaires de poste et les interventions de la semaine, la page affiche chaque nuit et le week-end sur une frise, le cas de repos déclenché et l'heure de reprise. Outil de vérification d'un moteur de règles, style instrument de mesure gris aluminium et orange.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -33,7 +33,7 @@ header{display:grid;gap:6px;margin-bottom:20px}
 </style>
 <header>
   <h1>Simulateur de repos d'astreinte</h1>
-  <p class="mute" style="margin:0;max-width:70ch">Saisis les horaires de poste et les sorties d'une semaine d'astreinte (du vendredi au vendredi). Le moteur applique les cas 1 à 4 et donne l'heure de reprise au plus tôt. Les boutons chargent les exemples du document « Situations types d'astreinte ».</p>
+  <p class="mute" style="margin:0;max-width:70ch">Saisis les horaires de poste et les interventions d'une semaine d'astreinte (du vendredi au vendredi). Le moteur applique les cas 1 à 4 et donne l'heure de reprise au plus tôt. Les boutons chargent les exemples du document « Situations types d'astreinte ».</p>
   <div class="presets" id="presets"></div>
 </header>
 
@@ -58,7 +58,7 @@ header{display:grid;gap:6px;margin-bottom:20px}
   <div id="frise"></div>
   <div class="legend">
     <span style="--c:var(--night)">nuit 22h–7h</span>
-    <span style="--c:var(--acc)">sortie</span>
+    <span style="--c:var(--acc)">intervention</span>
     <span style="--c:repeating-linear-gradient(45deg,transparent 0 3px,#ff4f0066 3px 6px)">repos dépassant la prise de poste</span>
   </div>
 </section>
@@ -100,9 +100,9 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
     </details>
   </div>
   <div class="panel">
-    <h2>Sorties (départ et retour au domicile)</h2>
+    <h2>Interventions (départ et retour au domicile)</h2>
     <div id="inters"></div>
-    <div class="line"><button class="pri" id="add">Ajouter une sortie</button><button id="clear">Tout effacer</button></div>
+    <div class="line"><button class="pri" id="add">Ajouter une intervention</button><button id="clear">Tout effacer</button></div>
   </div>
 </section>
 
@@ -115,7 +115,7 @@ th{font-weight:500;color:var(--mute)}
 </style>
 <section class="panel tbl">
   <h2>Détail par fenêtre de repos</h2>
-  <table class="stack"><thead><tr><th>Fenêtre</th><th>Sorties</th><th>Repos continu max</th><th>Nuit cumulée</th><th>Résultat</th><th>Reprise</th></tr></thead><tbody id="tbody"></tbody></table>
+  <table class="stack"><thead><tr><th>Fenêtre</th><th>Interventions</th><th>Repos continu max</th><th>Nuit cumulée</th><th>Résultat</th><th>Reprise</th></tr></thead><tbody id="tbody"></tbody></table>
   <p class="mute" style="font-size:13px">Fériés calculés automatiquement (Pâques, Ascension, Pentecôte inclus). Fenêtre de semaine : fin de poste → prise de poste du jour travaillé suivant. Fenêtre de week-end : fin de poste du vendredi → prise de poste du lundi.</p>
 </section>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -164,7 +164,7 @@ function syncInputs() {
   $('inters').innerHTML = state.inters.map((x, i) => `<div class="it">
     <label class="f">Départ<input type="datetime-local" data-i="${i}" data-c="d" value="${esc(x.d)}"></label>
     <label class="f">Retour<input type="datetime-local" data-i="${i}" data-c="f" value="${esc(x.f)}"></label>
-    <button data-del="${i}" aria-label="Supprimer la sortie ${i + 1}">✕</button></div>`).join('') || '<p class="mute">Aucune sortie saisie.</p>';
+    <button data-del="${i}" aria-label="Supprimer l’intervention ${i + 1}">✕</button></div>`).join('') || '<p class="mute">Aucune intervention saisie.</p>';
 }
 
 function render() {
@@ -184,7 +184,7 @@ function render() {
     }
     const sorties = f.interventions.map((it) => `<em style="${pct(+it.debut, +it.fin)}" title="${esc(fmt(it.debut) + ' → ' + fmt(it.fin))}"></em>`).join('');
     const retard = f.reprise > f.fin ? `<s style="${pct(+f.fin, +f.reprise)}"></s>` : '';
-    const badge = !f.interventions.length ? '<span class="badge b-none">aucune sortie</span>'
+    const badge = !f.interventions.length ? '<span class="badge b-none">aucune intervention</span>'
       : f.cas ? `<span class="badge b-cas">${esc(f.cas.libelle.split(' — ')[0])} · ${f.dureeRepos} h</span>` : '<span class="badge b-ok">reprise normale</span>';
     const titre = f.type === 'weekend' ? 'Week-end' : `Nuit du ${f.debut.toLocaleDateString('fr-FR', { weekday: 'long' })}`;
     return `<div class="row">
@@ -195,10 +195,10 @@ function render() {
 
   const t = r.totaux;
   $('kpis').innerHTML = [
-    [t.nbSorties, 'sorties'], [fmtH(t.heures), 'heures d’intervention'], [fmtH(t.jour), 'dont jour'],
+    [t.nbSorties, 'interventions'], [fmtH(t.heures), 'heures d’intervention'], [fmtH(t.jour), 'dont jour'],
     [fmtH(t.nuit), 'dont nuit'], [fmtH(t.dimFerie), 'dont dimanche / férié'], [t.nbRepos, 'repos obligatoires'],
   ].map(([v, l]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
-  $('anomalies').innerHTML = r.anomalies.map((a) => `<div class="anom">${a.index != null ? `Sortie ${a.index + 1} : ` : ''}${esc(a.message)}</div>`).join('');
+  $('anomalies').innerHTML = r.anomalies.map((a) => `<div class="anom">${a.index != null ? `Intervention ${a.index + 1} : ` : ''}${esc(a.message)}</div>`).join('');
 
   $('tbody').innerHTML = r.fenetres.map((f) => `<tr>
     <td>${esc(f.type === 'weekend' ? 'Week-end' : 'Semaine')}${f.ferie ? ' (férié)' : ''}<br><span class="mute">${esc(fmt(f.debut))} → ${esc(fmt(f.fin))}</span></td>

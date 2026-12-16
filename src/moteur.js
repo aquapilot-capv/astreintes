@@ -14,7 +14,7 @@
  *  - CAS 3 : en semaine, 2e fenêtre de la semaine avec repos max dans [7 h ; 9 h[ → 11 h
  *  - CAS 4 : en week-end, aucun repos continu ≥ 24 h entre fin de poste du
  *            vendredi et prise de poste du lundi                          → 35 h
- *  - Pause déjeuner (si définie pour le profil) : période d'astreinte ; une sortie y est
+ *  - Pause déjeuner (si définie pour le profil) : période d'astreinte ; une intervention y est
  *    payée comme les autres mais n'intervient pas dans le calcul des repos.
  *  Priorité : Cas 2 > Cas 1 > Cas 3. Le repos court à partir de la fin de la
  *  dernière intervention de la fenêtre.
@@ -33,7 +33,7 @@ export const PARAMS_DEFAUT = Object.freeze({
   reposHebdoHeures: 35,          // durée du repos Cas 4
   ferieCommeWeekend: false,      // fenêtre contenant un férié en semaine → règle week-end ?
   lundiPentecoteFerie: true,     // journée de solidarité : férié ou travaillé selon la collectivité
-  alerteRetourHeures: 4,         // alerte si une sortie reste sans heure de retour au-delà de ce délai
+  alerteRetourHeures: 4,         // alerte si une intervention reste sans heure de retour au-delà de ce délai
 });
 
 export const CAS = Object.freeze({
@@ -171,7 +171,7 @@ export function construireFenetres(vendredi, horaires, feries, params = PARAMS_D
     });
     d = n;
   }
-  // Pauses déjeuner des jours travaillés : période d'astreinte (sortie payée), sans effet sur les repos
+  // Pauses déjeuner des jours travaillés : période d'astreinte (intervention payée), sans effet sur les repos
   const debutSemaine = fenetres[0].debut;
   const finAstreinte = aHeure(finSemaine, priseAstreinte ? priseAstreinte(finSemaine) : horaires(finSemaine).fin);
   for (let j = jour(vendredi); j <= finSemaine; j = ajouterJours(j, 1)) {
@@ -232,7 +232,7 @@ export function evaluerSemaine({ semaineDebut, horaires, interventions, feries, 
 
   let nbReposReduits = 0;
   for (const f of fenetres) {
-    if (f.interventions.length === 0) { f.statut = 'aucune sortie'; f.cas = null; f.reprise = f.fin; continue; }
+    if (f.interventions.length === 0) { f.statut = 'aucune intervention'; f.cas = null; f.reprise = f.fin; continue; }
     if (f.type === 'pause') {
       f.statut = 'pause travaillée'; f.cas = null; f.reprise = f.fin; f.retardHeures = 0;
       f.heuresNuit = 0; f.heuresIntervention = f.interventions.reduce((s, it) => s + it.dureeHeures, 0);

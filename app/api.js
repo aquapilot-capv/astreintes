@@ -48,13 +48,15 @@ function traduire(e) {
   if (/rate limit/i.test(m)) return 'Trop de demandes de code : réessayez dans quelques minutes.';
   if (/expired|invalid/i.test(m) && /otp|token/i.test(m)) return 'Code invalide ou expiré.';
   if (/row-level security/i.test(m)) return 'Action non autorisée pour votre rôle.';
-  if (/exclusion constraint.*interventions/i.test(m)) return 'Cette sortie chevauche une autre sortie du même agent.';
+  if (/exclusion constraint.*interventions/i.test(m)) return 'Cette intervention chevauche une autre intervention du même agent.';
   if (/exclusion constraint.*periodes_regime/i.test(m)) return 'Cette période chevauche une période existante.';
   if (/astreintes_personne_id_semaine_debut_key/.test(m)) return 'Cet agent est déjà d’astreinte cette semaine (dans une autre unité ?).';
   if (/duplicate key/i.test(m)) return 'Cette valeur existe déjà.';
   if (/personnes_email_check/.test(m)) return 'L’adresse doit se terminer par @paysvoironnais.com.';
   if (/horaires_profil_pause_check/.test(m)) return 'La pause doit être comprise entre la prise et la fin de poste.';
-  if (/interventions_check/.test(m)) return 'Le retour doit être après le départ, et une sortie dure 24 h au plus.';
+  if (/interventions_check/.test(m)) return 'Le retour doit être après le départ, et une intervention dure 24 h au plus.';
+  if (/Une sortie est encore en cours/i.test(m)) return 'Une intervention est encore en cours : notez l’heure de retour avant de valider.';
+  if (/supprimer une sortie/i.test(m)) return 'Seul l’encadrant peut supprimer une intervention qu’il a saisie.';
   return m;
 }
 

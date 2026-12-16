@@ -118,7 +118,7 @@ function frise(r) {
     }
     const sorties = f.interventions.map((it) => `<em style="${pct(+it.debut, +it.fin)}" title="${esc(fmt(it.debut) + ' → ' + fmt(it.fin))}"></em>`).join('');
     const retard = f.reprise > f.fin ? `<s style="${pct(+f.fin, +f.reprise)}"></s>` : '';
-    const badge = !f.interventions.length ? '<span class="badge b-gris">aucune sortie</span>'
+    const badge = !f.interventions.length ? '<span class="badge b-gris">aucune intervention</span>'
       : f.cas ? `<span class="badge b-cas">${esc(f.cas.libelle.split(' — ')[0])} · ${f.dureeRepos} h</span>` : '<span class="badge b-ok">reprise normale</span>';
     const jourNom = f.debut.toLocaleDateString('fr-FR', { weekday: 'long' });
     const titre = f.type === 'weekend' ? 'Week-end' : f.type === 'pause' ? `Pause déjeuner du ${jourNom}` : `Nuit du ${jourNom}`;
@@ -127,7 +127,7 @@ function frise(r) {
       <div class="res">${badge}<div>Reprise : <b>${esc(fmt(f.reprise))}</b></div></div></div>`;
   }).join('');
 }
-const kpis = (t) => `<div class="kpis">${[[t.nbSorties, 'sorties'], [fmtH(t.heures), 'heures'], [fmtH(t.jour), 'jour'], [fmtH(t.nuit), 'nuit'], [fmtH(t.dimFerie), 'dimanche / férié'], [t.nbRepos, 'repos obligatoires']]
+const kpis = (t) => `<div class="kpis">${[[t.nbSorties, 'interventions'], [fmtH(t.heures), 'heures'], [fmtH(t.jour), 'jour'], [fmtH(t.nuit), 'nuit'], [fmtH(t.dimFerie), 'dimanche / férié'], [t.nbRepos, 'repos obligatoires']]
   .map(([v, l]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>`;
 
 // ---------------------------------------------------------------- vues : connexion
@@ -194,7 +194,7 @@ async function vueAccueil() {
   const blocMoi = miennes.map((a) => {
     const o = ouvertes.find((i) => i.astreinte_id === a.id);
     const enc = a.niveau === 'encadrant';
-    return o ? `<section class="carte" style="border:2px solid var(--acc)"><h2>${enc ? 'Gestion en cours' : 'Sortie en cours'}</h2>
+    return o ? `<section class="carte" style="border:2px solid var(--acc)"><h2>${enc ? 'Gestion en cours' : 'Intervention en cours'}</h2>
         <div class="statut-repos repos">Partie le ${esc(fmt(o.depart))} · depuis ${esc(fmtH(dureeDepuis(o.depart)))}</div>
         <label class="f">Commentaire (facultatif)<textarea id="com-${o.id}">${esc(o.commentaire_agent || '')}</textarea></label>
         <p><button class="pri" data-rentre="${o.id}" style="font-size:18px;min-height:56px">${enc ? 'J’ai terminé' : 'Je suis rentré(e) chez moi'}</button></p></section>`
@@ -204,11 +204,11 @@ async function vueAccueil() {
         <p class="mute petit">${enc ? 'À utiliser quand la gestion à distance (téléphone, supervision, coordination) devient longue ou contraignante. L’heure de début est notée maintenant.' : 'L’heure de départ est notée maintenant. Vous noterez l’heure de retour en rentrant.'}</p></section>`;
   }).join('');
 
-  // Sorties en cours des agents que je gère
+  // Interventions en cours des agents que je gère
   const aSurveiller = ouvertes.map((i) => ({ i, a: as.find((x) => x.id === i.astreinte_id) }))
     .filter(({ a }) => a && a.personne_id !== E.moi.id && peutGerer(a.unite_id))
     .sort((x, y) => new Date(x.i.depart) - new Date(y.i.depart));
-  const blocSurv = aSurveiller.length ? `<section class="carte"><h2>Sorties en cours</h2>
+  const blocSurv = aSurveiller.length ? `<section class="carte"><h2>Interventions en cours</h2>
     ${aSurveiller.map(({ i, a }) => { const h = dureeDepuis(i.depart), alerte = h >= seuil;
       return `<div class="sortie"${alerte ? ' style="background:color-mix(in srgb,var(--acc) 12%,transparent);padding:10px;border-radius:6px"' : ''}><div>
         <b>${esc(nomP(a.personne_id))}</b> — ${esc(nomU(a.unite_id))} · depuis le ${esc(fmt(i.depart))} (${esc(fmtH(h))})
@@ -238,7 +238,7 @@ async function vueAccueil() {
       <div class="mute petit">${pastille(a.unite_id)} ${esc(libPoste(a))} · semaine du ${esc(fmtJ(a.semaine_debut))}</div>
       <h2 style="margin:2px 0">${esc(nomP(a.personne_id))}</h2>
       <div class="statut-repos ${rep || enSortie ? 'repos' : ''}">${enSortie ? 'En intervention' : rep ? `En repos jusqu’à ${esc(fmt(rep.reprise))}` : 'Disponible'}</div>
-      <div class="mute petit">${r.totaux.nbSorties} sortie(s) · ${esc(fmtH(r.totaux.heures))} · ${a.statut === 'validee' ? 'semaine validée' : 'en cours'}</div></a>`;
+      <div class="mute petit">${r.totaux.nbSorties} intervention(s) · ${esc(fmtH(r.totaux.heures))} · ${a.statut === 'validee' ? 'semaine validée' : 'en cours'}</div></a>`;
   }).join('');
   const mesFutures = (await api.liste('astreintes', { eq: { personne_id: E.moi.id }, gte: { semaine_debut: semaines[1] }, order: 'semaine_debut' })).slice(0, 6);
   $('#vue').innerHTML = `<h1>Aujourd’hui</h1><p class="mute">Semaine d’astreinte du ${esc(fmtL(v))} au ${esc(fmtL(M.ajouterJours(v, 7)))}</p>
@@ -340,7 +340,7 @@ async function vuePlanning(params) {
         if (await tenter(() => api.maj('astreintes', { id: a.id }, { statut: 'validee', resultat: JSON.parse(JSON.stringify(instantane(r))), regles_id: r.reglesId }))) ok++;
       }
       toast(`${ok} semaine(s) validée(s).`);
-      $('#valres').innerHTML = refus.length ? `<p>À corriger avant validation (sortie en dehors des périodes d’astreinte, ou sortie sans heure de retour) :</p><ul>${refus.map((a) => `<li><a href="#/semaine/${a.id}">${esc(nomP(a.personne_id))} — semaine du ${esc(fmtJ(a.semaine_debut))}</a></li>`).join('')}</ul>` : '';
+      $('#valres').innerHTML = refus.length ? `<p>À corriger avant validation (intervention en dehors des périodes d’astreinte, ou intervention sans heure de retour) :</p><ul>${refus.map((a) => `<li><a href="#/semaine/${a.id}">${esc(nomP(a.personne_id))} — semaine du ${esc(fmtJ(a.semaine_debut))}</a></li>`).join('')}</ul>` : '';
       b.textContent = 'Terminé';
     };
   }
@@ -350,7 +350,7 @@ async function vuePlanning(params) {
       let ok;
       if (id && !pid) {
         const n = await api.liste('interventions', { eq: { astreinte_id: id } });
-        if (n.length) { toast('Des sorties sont saisies sur cette semaine : supprimez-les d’abord.', true); return vuePlanning(params); }
+        if (n.length) { toast('Des interventions sont saisies sur cette semaine : supprimez-les d’abord.', true); return vuePlanning(params); }
         ok = await tenter(() => api.suppr('astreintes', { id }), 'Semaine libérée.');
       } else if (id) ok = await tenter(() => api.maj('astreintes', { id }, { personne_id: pid }), 'Planning mis à jour.');
       else if (pid) { const po = E.ref.postes.find((p) => p.id === Number(sel.dataset.p));
@@ -403,21 +403,21 @@ async function vueSemaine(id) {
   $('#vue').innerHTML = `
     <div class="mute">${pastille(a.unite_id)} semaine du ${esc(fmtL(a.semaine_debut))} au ${esc(fmtL(M.ajouterJours(M.parseLocal(a.semaine_debut), 7)))}</div>
     <h1>${esc(nomP(a.personne_id))} <span class="badge b-gris">${esc(libPoste(a))}</span> ${a.statut === 'validee' ? '<span class="badge b-val">validée</span>' : ''}</h1>
-    ${a.niveau === 'encadrant' ? '<p class="mute petit">Encadrant d’astreinte : notez ici les périodes de gestion (téléphone, supervision, coordination) quand elles deviennent longues ou contraignantes. Elles comptent pour les repos et le paiement comme une sortie.</p>' : ''}
+    ${a.niveau === 'encadrant' ? '<p class="mute petit">Encadrant d’astreinte : notez ici les périodes de gestion (téléphone, supervision, coordination) quand elles deviennent longues ou contraignantes. Elles comptent pour les repos et le paiement comme une intervention.</p>' : ''}
     ${rep ? `<div class="statut-repos repos">En repos obligatoire jusqu’à ${esc(fmt(rep.reprise))}</div>` : ''}
     ${a.statut === 'validee' ? `<p class="mute petit">Validée par ${esc(nomP(a.valide_par))} le ${esc(fmt(a.valide_le))}</p>` : ''}
     <section class="carte">${frise(r)}</section>
     ${kpis(r.totaux)}
-    ${r.anomalies.map((x) => `<div class="anom">${x.index != null ? `Sortie ${x.index + 1} : ` : ''}${esc(x.message)}</div>`).join('')}
-    <section class="carte"><div class="ligne" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Sorties</h2>
-      ${peutSaisir ? '<button class="pri" id="ajout" style="flex:none">Ajouter une sortie</button>' : ''}</div>
+    ${r.anomalies.map((x) => `<div class="anom">${x.index != null ? `Intervention ${x.index + 1} : ` : ''}${esc(x.message)}</div>`).join('')}
+    <section class="carte"><div class="ligne" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Interventions</h2>
+      ${peutSaisir ? '<button class="pri" id="ajout" style="flex:none">Ajouter une intervention</button>' : ''}</div>
       <div id="form"></div>
       ${inters.map((i, n) => `<div class="sortie"><div>
           <b>${n + 1}. ${esc(fmt(i.depart))} → ${i.retour ? esc(fmt(i.retour)) : '<span style="color:var(--acc)">en cours</span>'}</b> <span class="mute">(${esc(fmtH(((i.retour ? new Date(i.retour) : new Date()) - new Date(i.depart)) / 36e5))}${i.retour ? '' : ' à ce jour'})</span>
           <div>${esc([nomType(i.type_id), nomSite(i), nomCommune(i.commune_id)].filter(Boolean).join(' · ') || 'Site et motif à compléter par l’encadrant')}</div>
           ${i.motif ? `<div class="mute">${esc(i.motif)}</div>` : ''}
           ${i.commentaire_agent ? `<div class="mute petit">Agent : ${esc(i.commentaire_agent)}</div>` : ''}</div>
-        <div class="act">${peutSaisir && !i.retour ? `<button class="pri" data-ret="${i.id}">Noter le retour</button>` : ''}${peutSaisir ? `<button data-edit="${i.id}" aria-label="Modifier la sortie ${n + 1}">Modifier</button>${gere || i.saisi_par === E.moi.id ? `<button class="dang" data-del="${i.id}" aria-label="Supprimer la sortie ${n + 1}">✕</button>` : ''}` : ''}</div></div>`).join('') || '<p class="mute">Aucune sortie.</p>'}
+        <div class="act">${peutSaisir && !i.retour ? `<button class="pri" data-ret="${i.id}">Noter le retour</button>` : ''}${peutSaisir ? `<button data-edit="${i.id}" aria-label="Modifier l’intervention ${n + 1}">Modifier</button>${gere || i.saisi_par === E.moi.id ? `<button class="dang" data-del="${i.id}" aria-label="Supprimer l’intervention ${n + 1}">✕</button>` : ''}` : ''}</div></div>`).join('') || '<p class="mute">Aucune intervention.</p>'}
     </section>
     <div class="ligne">
       ${gere && a.statut !== 'validee' ? `<button class="pri" id="valider" ${erreurs.length || inters.some((i) => !i.retour) ? 'disabled' : ''}>Valider la semaine</button>` : ''}
@@ -425,7 +425,7 @@ async function vueSemaine(id) {
       ${gere ? `<a class="btn" href="#/planning?u=${a.unite_id}">Retour au planning</a>` : ''}
     </div>
     ${erreurs.length && gere ? '<p class="mute petit">Corrigez les erreurs avant de valider.</p>' : ''}
-    ${inters.some((i) => !i.retour) && gere ? '<p class="mute petit">Une sortie est en cours : notez l’heure de retour avant de valider.</p>' : ''}`;
+    ${inters.some((i) => !i.retour) && gere ? '<p class="mute petit">Une intervention est en cours : notez l’heure de retour avant de valider.</p>' : ''}`;
 
   const formulaire = (i = null) => {
     const defDep = i ? isoLocal(i.depart) : isoLocal(M.aHeure(M.ajouterJours(M.parseLocal(a.semaine_debut), 3), 22));
@@ -433,10 +433,10 @@ async function vueSemaine(id) {
     const ouverte = i && !i.retour;
     const typesG = ['abonne', 'technique'].map((c) => `<optgroup label="${c === 'abonne' ? 'Abonnés' : 'Technique'}">${E.ref.types_intervention.filter((t) => t.categorie === c && t.actif).map((t) => `<option value="${t.id}" ${i?.type_id === t.id ? 'selected' : ''}>${esc(t.libelle)}</option>`).join('')}</optgroup>`).join('');
     $('#form').innerHTML = `<form id="fs" class="carte" style="background:var(--rest)">
-      <h3>${i ? 'Modifier la sortie' : 'Nouvelle sortie'}</h3>
+      <h3>${i ? 'Modifier l’intervention' : 'Nouvelle intervention'}</h3>
       <div class="ligne"><label class="f">Départ du domicile<input type="datetime-local" id="dep" value="${defDep}" required></label>
       <label class="f">Retour au domicile<input type="datetime-local" id="ret" value="${defRet}" ${ouverte ? 'disabled' : 'required'}></label></div>
-      <label class="c" style="margin-top:8px"><input type="checkbox" id="encours" ${ouverte ? 'checked' : ''}> Retour pas encore connu (sortie en cours)</label>
+      <label class="c" style="margin-top:8px"><input type="checkbox" id="encours" ${ouverte ? 'checked' : ''}> Retour pas encore connu (intervention en cours)</label>
       ${gere ? `<div class="ligne" style="margin-top:10px"><label class="f">Commune<select id="com"><option value=""></option>${E.ref.communes.map((c) => `<option value="${c.id}" ${i?.commune_id === c.id ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}</select></label>
         <label class="f">Autre lieu (champ libre)<input id="libre" value="${esc(i?.site_libre || '')}" placeholder="adresse, abonné, multi-sites…"></label></div>
         <div class="ligne" id="cascade" style="margin-top:10px">
@@ -455,8 +455,8 @@ async function vueSemaine(id) {
       if (!gere || sienne) ligne.commentaire_agent = $('#comag').value.trim() || null;
       if (gere) Object.assign(ligne, { commune_id: Number($('#com').value) || null, site_id: Number($('#site').value) || null,
         site_libre: $('#libre').value.trim() || null, type_id: Number($('#type').value) || null, motif: $('#motif').value.trim() || null });
-      const ok = i ? await tenter(() => api.maj('interventions', { id: i.id }, ligne), 'Sortie modifiée.')
-        : await tenter(() => api.inserer('interventions', { ...ligne, astreinte_id: a.id }), 'Sortie ajoutée.');
+      const ok = i ? await tenter(() => api.maj('interventions', { id: i.id }, ligne), 'Intervention modifiée.')
+        : await tenter(() => api.inserer('interventions', { ...ligne, astreinte_id: a.id }), 'Intervention ajoutée.');
       if (ok) vueSemaine(id);
     };
     if (gere) cascadeSites(i?.site_id, ({ AEP: ['AEP'], EU: ['EU'] })[E.ref.unites.find((u) => u.id === a.unite_id)?.code] || ['AEP', 'EU']);
@@ -468,7 +468,7 @@ async function vueSemaine(id) {
   for (const b of document.querySelectorAll('[data-ret]')) b.onclick = async () => { b.disabled = true; if (await noterRetour(b.dataset.ret)) vueSemaine(id); else b.disabled = false; };
   for (const b of document.querySelectorAll('[data-del]')) b.onclick = async () => {
     if (b.dataset.conf !== '1') { b.dataset.conf = '1'; b.textContent = 'Confirmer ?'; return; }
-    if (await tenter(() => api.suppr('interventions', { id: b.dataset.del }), 'Sortie supprimée.')) vueSemaine(id);
+    if (await tenter(() => api.suppr('interventions', { id: b.dataset.del }), 'Intervention supprimée.')) vueSemaine(id);
   };
   $('#valider')?.addEventListener('click', async (ev) => {
     const b = ev.currentTarget;
@@ -483,7 +483,7 @@ async function vueSemaine(id) {
 // ---------------------------------------------------------------- vues : mes astreintes
 async function vueMes() {
   const as = await api.liste('astreintes', { eq: { personne_id: E.moi.id }, order: 'semaine_debut', desc: true });
-  $('#vue').innerHTML = `<h1>Mes astreintes</h1><div class="carte scroll"><table class="stack"><thead><tr><th>Semaine</th><th>Unité</th><th>Niveau</th><th>État</th><th class="n">Sorties</th><th class="n">Repos</th></tr></thead><tbody>
+  $('#vue').innerHTML = `<h1>Mes astreintes</h1><div class="carte scroll"><table class="stack"><thead><tr><th>Semaine</th><th>Unité</th><th>Niveau</th><th>État</th><th class="n">Interventions</th><th class="n">Repos</th></tr></thead><tbody>
     ${as.map((a) => `<tr class="clic" data-go="${a.id}"><td><a href="#/semaine/${a.id}">${esc(fmtL(a.semaine_debut))}</a></td><td>${esc(nomU(a.unite_id))}</td><td>${esc(NIV_COURT[a.niveau || 'technique'])}</td>
       <td>${a.statut === 'validee' ? '<span class="badge b-val">validée</span>' : '<span class="badge b-gris">en cours</span>'}</td>
       <td class="n">${a.resultat?.totaux?.nbSorties ?? ''}</td><td class="n">${a.resultat?.totaux?.nbRepos ?? ''}</td></tr>`).join('') || '<tr><td colspan="5" class="mute">Aucune astreinte.</td></tr>'}
@@ -556,15 +556,15 @@ async function vueBilans(params) {
       <label class="f">Unité<select id="un"><option value="0">Toutes mes unités</option>${us.map((u) => `<option value="${u.id}" ${u.id === uSel ? 'selected' : ''}>${esc(u.nom)}</option>`).join('')}</select></label>
       </span><button id="csv" class="pri">${perso ? 'Télécharger mon relevé (CSV)' : 'Exporter pour la paie (CSV)'}</button></div>
     <p class="mute petit">Calculé à partir des semaines validées (${as.length}).</p>
-    <div class="kpis">${[[tot.sorties, 'sorties'], [fmtH(tot.jour + tot.nuit + tot.dimFerie), 'heures'], [fmtH(tot.nuit), 'nuit'], [fmtH(tot.dimFerie), 'dimanche / férié'], [tot.repos, 'repos obligatoires']].map(([v, l]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>
+    <div class="kpis">${[[tot.sorties, 'interventions'], [fmtH(tot.jour + tot.nuit + tot.dimFerie), 'heures'], [fmtH(tot.nuit), 'nuit'], [fmtH(tot.dimFerie), 'dimanche / férié'], [tot.repos, 'repos obligatoires']].map(([v, l]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>
     <div class="grille" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
       <section class="carte"><h2>Heures d’intervention par mois</h2>${barresEmpilees(parMois, ['jour', 'nuit', 'dimFerie'])}</section>
-      <section class="carte"><h2>Repos déclenchés</h2>${camembert([{ l: 'Cas 1 — nuit > 4 h', v: cas.CAS_1, c: 'var(--c1)' }, { l: 'Cas 2 — repos < 7 h', v: cas.CAS_2, c: 'var(--c2)' }, { l: 'Cas 3 — 2e repos réduit', v: cas.CAS_3, c: 'var(--c4)' }, { l: 'Cas 4 — week-end', v: cas.CAS_4, c: '#3d6fb6' }, { l: 'Sorties sans repos', v: cas.sans, c: 'var(--c3)' }])}
-        <p class="mute petit">Nombre de nuits ou week-ends avec au moins une sortie.</p></section>
+      <section class="carte"><h2>Repos déclenchés</h2>${camembert([{ l: 'Cas 1 — nuit > 4 h', v: cas.CAS_1, c: 'var(--c1)' }, { l: 'Cas 2 — repos < 7 h', v: cas.CAS_2, c: 'var(--c2)' }, { l: 'Cas 3 — 2e repos réduit', v: cas.CAS_3, c: 'var(--c4)' }, { l: 'Cas 4 — week-end', v: cas.CAS_4, c: '#3d6fb6' }, { l: 'Interventions sans repos', v: cas.sans, c: 'var(--c3)' }])}
+        <p class="mute petit">Nombre de nuits ou week-ends avec au moins une intervention.</p></section>
       <section class="carte"><h2>Types d’intervention</h2>${camembert(types.slice(0, 7).map(([l, v], i) => ({ l, v, c: pal[i] })).concat(types.length > 7 ? [{ l: 'Autres', v: types.slice(7).reduce((s, x) => s + x[1], 0), c: '#999' }] : []))}</section>
       ${!uSel && us.length > 1 ? `<section class="carte"><h2>Par unité</h2>${barresEmpilees([...parUnite.entries()].map(([u, v]) => ({ label: nomU(u), ...v })), ['jour', 'nuit', 'dimFerie'])}</section>` : ''}
     </div>
-    <section class="carte scroll" ${perso ? 'hidden' : ''}><h2>Par agent</h2><table class="stack"><thead><tr><th>Agent</th><th class="n">Sorties</th><th class="n">Jour</th><th class="n">Nuit</th><th class="n">Dim./férié</th><th class="n">Repos</th></tr></thead><tbody>
+    <section class="carte scroll" ${perso ? 'hidden' : ''}><h2>Par agent</h2><table class="stack"><thead><tr><th>Agent</th><th class="n">Interventions</th><th class="n">Jour</th><th class="n">Nuit</th><th class="n">Dim./férié</th><th class="n">Repos</th></tr></thead><tbody>
       ${[...parAgent.entries()].sort((a, b) => b[1].sorties - a[1].sorties).map(([p, v]) => `<tr><td>${esc(nomP(p))}</td><td class="n">${v.sorties}</td><td class="n">${fmtH(v.jour)}</td><td class="n">${fmtH(v.nuit)}</td><td class="n">${fmtH(v.dimFerie)}</td><td class="n">${v.repos}</td></tr>`).join('') || '<tr><td colspan="6" class="mute">Aucune semaine validée.</td></tr>'}
     </tbody></table></section>`;
   const go = () => (location.hash = `#/bilans?a=${$('#an').value}&u=${$('#un').value}&n=${$('#niv').value}`);
@@ -572,7 +572,7 @@ async function vueBilans(params) {
   $('#an').onchange = go; $('#un').onchange = go;
   $('#csv').onclick = () => {
     const dec = (h) => (Math.round(h * 100) / 100).toString().replace('.', ',');
-    const rows = [['Agent', 'Unité', 'Niveau', 'Mois', 'Sorties', 'Heures jour', 'Heures nuit', 'Heures dimanche/férié'].join(';')]
+    const rows = [['Agent', 'Unité', 'Niveau', 'Mois', 'Interventions', 'Heures jour', 'Heures nuit', 'Heures dimanche/férié'].join(';')]
       .concat([...lignesCsv.values()].sort((x, y) => x.m - y.m || nomP(x.p).localeCompare(nomP(y.p)))
         .map((c) => [nomP(c.p), nomU(c.u), NIV_COURT[c.n], `${annee}-${String(c.m + 1).padStart(2, '0')}`, c.sorties, dec(c.jour), dec(c.nuit), dec(c.dimFerie)].map((x) => `"${String(x).replace(/"/g, '""')}"`).join(';')));
     const blob = new Blob(['﻿' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -660,7 +660,7 @@ async function vueAdminHoraires(params) {
         return `<td><div class="ligne" style="flex-wrap:nowrap">${champ('prise_poste', 'Prise')}${champ('fin_poste', 'Fin')}</div>
           <div class="ligne" style="flex-wrap:nowrap;margin-top:6px">${champ('pause_debut', 'Pause de')}${champ('pause_fin', 'à')}</div></td>`; }).join('')}</tr>`).join('')}
       <tr><td><b>Prise d’astreinte du vendredi</b></td>${R.map((r) => `<td><input type="time" data-reg="${r.id}" value="${hm(r.prise_astreinte_vendredi)}" aria-label="prise astreinte ${esc(r.nom)}"></td>`).join('')}</tr>
-    </tbody></table><p class="mute petit">Pause déjeuner : laissez vide si le profil n’en a pas (journée continue). Une sortie pendant la pause est une sortie d’astreinte : payée, sans effet sur les repos. Chaque modification est enregistrée immédiatement et tracée dans le journal.</p></section>
+    </tbody></table><p class="mute petit">Pause déjeuner : laissez vide si le profil n’en a pas (journée continue). Une intervention pendant la pause est une intervention d’astreinte : payée, sans effet sur les repos. Chaque modification est enregistrée immédiatement et tracée dans le journal.</p></section>
     <section class="carte"><div class="ligne" style="justify-content:space-between"><h2 style="margin:0">Calendrier des régimes ${annee}</h2>
       <label class="f" style="flex:0 0 120px">Année<select id="an">${[annee - 1, annee, annee + 1].map((y) => `<option ${y === annee ? 'selected' : ''}>${y}</option>`).join('')}</select></label></div>
       <table class="stack"><thead><tr><th>Du</th><th>Au</th><th>Régime</th><th></th></tr></thead><tbody>
@@ -945,7 +945,7 @@ async function vueAdminPlanning(params) {
         <div class="scroll"><table><thead><tr><th>Nom dans le fichier</th><th>Unité</th><th class="n">Fois</th><th>Personne</th><th>Mémoriser</th></tr></thead><tbody>
         ${[...inconnus.entries()].map(([k, x]) => `<tr><td>${esc(x.nom)}</td><td>${pastille(x.unite)}</td><td class="n">${x.n}</td><td><select data-inc="${esc(k)}">${choixPers(x.unite)}</select></td><td><input type="checkbox" data-mem="${esc(k)}" checked aria-label="mémoriser ${esc(x.nom)}"></td></tr>`).join('')}
         </tbody></table></div>` : '<p class="badge b-ok">Tous les noms sont reconnus.</p>'}
-      <label class="c" style="margin-top:12px"><input type="checkbox" id="rempl" checked> Remplacer le planning existant de ces semaines pour ces postes (les semaines validées ou avec des sorties sont toujours conservées)</label>
+      <label class="c" style="margin-top:12px"><input type="checkbox" id="rempl" checked> Remplacer le planning existant de ces semaines pour ces postes (les semaines validées ou avec des interventions sont toujours conservées)</label>
       <p><button class="pri" id="go">Importer le planning</button></p><div id="res"></div>`;
 
     $('#go').onclick = async () => {
@@ -969,7 +969,7 @@ async function vueAdminPlanning(params) {
         const candidates = existantes.filter((x) => postesFichier.has(x.poste_id) && semainesVues.has(x.semaine_debut) && x.statut !== 'validee' && !voulu.has(`${x.personne_id}|${x.semaine_debut}`));
         const avecSorties = candidates.length ? new Set((await api.liste('interventions', { in: { astreinte_id: candidates.map((x) => x.id) } })).map((i) => i.astreinte_id)) : new Set();
         for (const x of candidates) {
-          if (avecSorties.has(x.id)) { rapport.push(`Conservée (sorties saisies) : ${nomP(x.personne_id)}, semaine du ${fmtJ(x.semaine_debut)}`); continue; }
+          if (avecSorties.has(x.id)) { rapport.push(`Conservée (interventions saisies) : ${nomP(x.personne_id)}, semaine du ${fmtJ(x.semaine_debut)}`); continue; }
           if (await tenter(() => api.suppr('astreintes', { id: x.id }))) { suppr++; existantes.splice(existantes.indexOf(x), 1); }
         }
       }

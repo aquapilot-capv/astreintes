@@ -25,7 +25,7 @@
     async inserer(t, l) {
       window.__API_LOG__.push(['inserer', t, l]);
       const row = { ...l };
-      if (t === 'interventions') { if (row.retour && new Date(row.retour) <= new Date(row.depart)) throw new Error('Le retour doit être après le départ.'); if (overlap(row)) throw new Error('Cette sortie chevauche une autre sortie du même agent.'); }
+      if (t === 'interventions') { if (row.retour && new Date(row.retour) <= new Date(row.depart)) throw new Error('Le retour doit être après le départ.'); if (overlap(row)) throw new Error('Cette intervention chevauche une autre intervention du même agent.'); }
       if (['astreintes', 'interventions', 'personnes'].includes(t)) row.id = uid();
       if (t === 'astreintes' && (D.astreintes || []).some((a) => a.personne_id === row.personne_id && a.semaine_debut === row.semaine_debut)) throw new Error('Cet agent est déjà d’astreinte cette semaine (dans une autre unité ?).');
       else if (!('id' in row) && t !== 'affectations' && t !== 'jours_feries' && t !== 'horaires_profil') row.id = seq++;
@@ -40,7 +40,7 @@
       window.__API_LOG__.push(['maj', t, eq, patch]);
       const rows = (D[t] || []).filter((x) => match(x, { eq }));
       for (const r of rows) {
-        if (t === 'interventions' && overlap({ ...r, ...patch }, r.id)) throw new Error('Cette sortie chevauche une autre sortie du même agent.');
+        if (t === 'interventions' && overlap({ ...r, ...patch }, r.id)) throw new Error('Cette intervention chevauche une autre intervention du même agent.');
         Object.assign(r, patch);
         if (t === 'astreintes' && patch.statut === 'validee') { r.valide_par = D.personnes.find((p) => p.auth_user_id === window.__MOCK_UID__)?.id; r.valide_le = new Date().toISOString(); }
       }
