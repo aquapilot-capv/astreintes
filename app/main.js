@@ -216,7 +216,18 @@ async function vueAccueil() {
         <div class="act"><button data-rentre="${i.id}">Noter le retour maintenant</button><a class="btn" href="#/semaine/${a.id}">Ouvrir</a></div></div>`; }).join('')}
     </section>` : '';
 
-  const cartes = as.map((a) => {
+  // Équipe d'astreinte de la semaine (unités qui travaillent avec les miennes)
+  let equipe = [];
+  try { equipe = (await api.rpc('equipe_astreinte', { vendredi: semaines[1] })) || []; } catch (e) { console.warn(e); }
+  const parUnite = new Map();
+  for (const x of equipe) { if (!parUnite.has(x.unite_id)) parUnite.set(x.unite_id, []); parUnite.get(x.unite_id).push(x); }
+  const blocEquipe = equipe.length ? `<section class="carte"><h2>Équipe d’astreinte cette semaine</h2>
+    <div class="grille">${[...parUnite.entries()].map(([uid, gens]) => `<div style="border-left:6px solid ${gens[0].couleur};padding-left:12px">
+      <h3>${esc(gens[0].unite)}</h3>
+      ${gens.map((x) => `<div style="margin:4px 0"><b${x.est_moi ? ' style="color:var(--acc)"' : ''}>${esc(`${x.prenom} ${x.nom || ''}`.trim())}${x.est_moi ? ' (vous)' : ''}</b>
+        <div class="mute petit">${esc(x.poste)}${x.niveau === 'encadrant' ? ' · reçoit les alarmes' : ''}</div></div>`).join('')}</div>`).join('')}</div></section>` : '';
+
+  const cartes = (role() === 'agent' ? [] : as).map((a) => {
     const r = calculer(a, inters.filter((i) => i.astreinte_id === a.id));
     const rep = reposEnCours(r, now);
     const courante = a.semaine_debut === semaines[1];
@@ -230,8 +241,9 @@ async function vueAccueil() {
   }).join('');
   const mesFutures = (await api.liste('astreintes', { eq: { personne_id: E.moi.id }, gte: { semaine_debut: semaines[1] }, order: 'semaine_debut' })).slice(0, 6);
   $('#vue').innerHTML = `<h1>Aujourd’hui</h1><p class="mute">Semaine d’astreinte du ${esc(fmtJ(v))} au ${esc(fmtJ(M.ajouterJours(v, 7)))}</p>
-    ${blocMoi}${blocSurv}
-    <div class="grille">${cartes || '<div class="carte mute">Aucune astreinte planifiée cette semaine dans vos unités.</div>'}</div>
+    ${blocMoi}${blocSurv}${blocEquipe}
+    ${role() === 'agent' ? (blocMoi || blocEquipe ? '' : '<div class="carte mute">Vous n’êtes pas d’astreinte cette semaine.</div>')
+      : `<div class="grille">${cartes || '<div class="carte mute">Aucune astreinte planifiée cette semaine dans vos unités.</div>'}</div>`}
     ${mesFutures.length ? `<div class="carte"><h2>Mes prochaines astreintes</h2>${mesFutures.map((a) => `<div><a href="#/semaine/${a.id}">${esc(fmtJ(a.semaine_debut))} — ${esc(nomU(a.unite_id))} (${esc(NIV_COURT[a.niveau || 'technique'])})</a></div>`).join('')}</div>` : ''}`;
   for (const b of document.querySelectorAll('[data-part]')) b.onclick = async () => {
     b.disabled = true;
@@ -500,7 +512,9 @@ async function vueBilans(params) {
   const nSel = params.get('n') || '';
   const us = unitesVisibles();
   let as = await api.liste('astreintes', { eq: { statut: 'validee' }, gte: { semaine_debut: `${annee - 1}-12-25` }, lte: { semaine_debut: `${annee}-12-31` } });
-  as = as.filter((a) => (uSel ? a.unite_id === uSel : us.some((u) => u.id === a.unite_id)) && (!nSel || (a.niveau || 'technique') === nSel));
+  const perso = role() === 'agent';
+  as = perso ? as.filter((a) => a.personne_id === E.moi.id)
+    : as.filter((a) => (uSel ? a.unite_id === uSel : us.some((u) => u.id === a.unite_id)) && (!nSel || (a.niveau || 'technique') === nSel));
   const zero = () => ({ jour: 0, nuit: 0, dimFerie: 0, sorties: 0, repos: 0 });
   const parMois = MOIS.map((m) => ({ label: m, ...zero() }));
   const parAgent = new Map(), parUnite = new Map(), parType = new Map(), cas = { CAS_1: 0, CAS_2: 0, CAS_3: 0, CAS_4: 0, sans: 0 };
@@ -529,11 +543,11 @@ async function vueBilans(params) {
   const tot = parMois.reduce((t, m) => ({ jour: t.jour + m.jour, nuit: t.nuit + m.nuit, dimFerie: t.dimFerie + m.dimFerie, sorties: t.sorties + m.sorties, repos: t.repos + m.repos }), zero());
   const types = [...parType.entries()].sort((a, b) => b[1] - a[1]);
   const pal = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', '#3d6fb6', '#7a5cc9', '#2e9e8f', '#b3872e'];
-  $('#vue').innerHTML = `<h1>Bilans ${annee}</h1>
+  $('#vue').innerHTML = `<h1>${perso ? 'Mon bilan' : 'Bilans'} ${annee}</h1>
     <div class="ligne carte"><label class="f">Année<select id="an">${[annee + 1, annee, annee - 1, annee - 2].map((y) => `<option ${y === annee ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
-      <label class="f">Niveau<select id="niv"><option value="">Tous niveaux</option>${Object.entries(NIV).map(([k, l]) => `<option value="${k}" ${k === nSel ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <span ${perso ? 'hidden' : 'style="display:contents"'}><label class="f">Niveau<select id="niv"><option value="">Tous niveaux</option>${Object.entries(NIV).map(([k, l]) => `<option value="${k}" ${k === nSel ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f">Unité<select id="un"><option value="0">Toutes mes unités</option>${us.map((u) => `<option value="${u.id}" ${u.id === uSel ? 'selected' : ''}>${esc(u.nom)}</option>`).join('')}</select></label>
-      <button id="csv" class="pri">Exporter pour la paie (CSV)</button></div>
+      </span><button id="csv" class="pri">${perso ? 'Télécharger mon relevé (CSV)' : 'Exporter pour la paie (CSV)'}</button></div>
     <p class="mute petit">Calculé à partir des semaines validées (${as.length}).</p>
     <div class="kpis">${[[tot.sorties, 'sorties'], [fmtH(tot.jour + tot.nuit + tot.dimFerie), 'heures'], [fmtH(tot.nuit), 'nuit'], [fmtH(tot.dimFerie), 'dimanche / férié'], [tot.repos, 'repos obligatoires']].map(([v, l]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>
     <div class="grille" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
@@ -543,7 +557,7 @@ async function vueBilans(params) {
       <section class="carte"><h2>Types d’intervention</h2>${camembert(types.slice(0, 7).map(([l, v], i) => ({ l, v, c: pal[i] })).concat(types.length > 7 ? [{ l: 'Autres', v: types.slice(7).reduce((s, x) => s + x[1], 0), c: '#999' }] : []))}</section>
       ${!uSel && us.length > 1 ? `<section class="carte"><h2>Par unité</h2>${barresEmpilees([...parUnite.entries()].map(([u, v]) => ({ label: nomU(u), ...v })), ['jour', 'nuit', 'dimFerie'])}</section>` : ''}
     </div>
-    <section class="carte scroll"><h2>Par agent</h2><table class="stack"><thead><tr><th>Agent</th><th class="n">Sorties</th><th class="n">Jour</th><th class="n">Nuit</th><th class="n">Dim./férié</th><th class="n">Repos</th></tr></thead><tbody>
+    <section class="carte scroll" ${perso ? 'hidden' : ''}><h2>Par agent</h2><table class="stack"><thead><tr><th>Agent</th><th class="n">Sorties</th><th class="n">Jour</th><th class="n">Nuit</th><th class="n">Dim./férié</th><th class="n">Repos</th></tr></thead><tbody>
       ${[...parAgent.entries()].sort((a, b) => b[1].sorties - a[1].sorties).map(([p, v]) => `<tr><td>${esc(nomP(p))}</td><td class="n">${v.sorties}</td><td class="n">${fmtH(v.jour)}</td><td class="n">${fmtH(v.nuit)}</td><td class="n">${fmtH(v.dimFerie)}</td><td class="n">${v.repos}</td></tr>`).join('') || '<tr><td colspan="6" class="mute">Aucune semaine validée.</td></tr>'}
     </tbody></table></section>`;
   const go = () => (location.hash = `#/bilans?a=${$('#an').value}&u=${$('#un').value}&n=${$('#niv').value}`);
@@ -980,7 +994,7 @@ const ROUTES = [
   { re: /^#\/semaine\/([\w-]+)/, vue: (p, m) => vueSemaine(m[1]) },
   { re: /^#\/mes/, vue: vueMes, nav: 'Mes astreintes', lien: '#/mes' },
   { re: /^#\/mot-de-passe/, vue: vueMotDePasse },
-  { re: /^#\/bilans/, vue: vueBilans, nav: 'Bilans', lien: '#/bilans', si: () => role() !== 'agent' },
+  { re: /^#\/bilans/, vue: vueBilans, nav: 'Bilans', lien: '#/bilans' },
   { re: /^#\/admin\/horaires/, vue: vueAdminHoraires, si: estAdmin },
   { re: /^#\/admin\/regles/, vue: vueAdminRegles, si: estAdmin },
   { re: /^#\/admin\/feries/, vue: vueAdminFeries, si: estAdmin },
@@ -993,7 +1007,7 @@ async function router() {
   const h = location.hash || '#/';
   const [chemin, qs] = h.split('?');
   const r = ROUTES.find((x) => x.re.test(chemin) && (!x.si || x.si())) || ROUTES[0];
-  $('#nav').innerHTML = ROUTES.filter((x) => x.nav && (!x.si || x.si())).map((x) => `<a href="${x.lien}" class="${x === r || (x.lien.startsWith('#/admin') && chemin.startsWith('#/admin')) ? 'on' : ''}">${x.nav}</a>`).join('');
+  $('#nav').innerHTML = ROUTES.filter((x) => x.nav && (!x.si || x.si())).map((x) => `<a href="${x.lien}" class="${x === r || (x.lien.startsWith('#/admin') && chemin.startsWith('#/admin')) ? 'on' : ''}">${x.nav === 'Bilans' && role() === 'agent' ? 'Mon bilan' : x.nav}</a>`).join('');
   $('#vue').innerHTML = '<p class="mute">Chargement…</p>';
   try { await r.vue(new URLSearchParams(qs || ''), chemin.match(r.re)); }
   catch (e) { console.error(e); $('#vue').innerHTML = `<div class="anom">Erreur : ${esc(e.message)}</div>`; }

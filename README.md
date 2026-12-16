@@ -44,6 +44,9 @@ node scripts/build-demo.mjs   # régénère demo/index.html après modification 
 - Saisie d'une sortie : listes en cascade domaine → type → secteur → ouvrage, filtrées selon l'unité (AEP : eau potable ; EU : assainissement ; abonnés et électroméca : les deux), plus la commune et un champ libre.
 - Administration → Sites et types → Sites : ajout, renommage, changement de type ou de secteur, désactivation.
 
+## Équipe d'astreinte
+L'accueil affiche les personnes d'astreinte de la semaine dans les unités qui travaillent ensemble : deux unités sont liées quand un même encadrant les gère (ex. électroméca ↔ AEP et EU, abonnés ↔ EU). Un agent n'y voit que les noms et postes (fonction `equipe_astreinte`), jamais les sorties des autres.
+
 ## Sorties en cours
 - L'agent note son départ d'un bouton (« Je pars en intervention ») ; l'heure de retour reste vide jusqu'à « Je suis rentré(e) ».
 - L'encadrant voit les sorties en cours de son unité sur l'accueil (rafraîchi chaque minute). Au-delà du délai d'alerte (règles, 4 h par défaut), la sortie passe en alerte : appeler l'agent, puis noter l'heure.
@@ -73,7 +76,7 @@ node scripts/build-demo.mjs   # régénère demo/index.html après modification 
 | admin | tout, y compris rouvrir une semaine validée et modifier les règles |
 | encadrant | planifier, saisir, corriger et valider les semaines de **ses** unités |
 | paie | tout lire (bilans), rien modifier |
-| agent | voir ses semaines ; saisir départ/retour et un commentaire ; pas le site, le type ni le motif |
+| agent | voir ses semaines, son bilan et l'équipe d'astreinte de la semaine ; saisir départ/retour et un commentaire ; pas le site, le type ni le motif ; pas d'accès au planning ni à l'administration |
 
 **Garde-fous intégrés à la base** (impossible à contourner depuis l'interface) :
 - connexion réservée aux personnes enregistrées par un admin, adresse `@paysvoironnais.com` obligatoire ;
@@ -84,7 +87,7 @@ node scripts/build-demo.mjs   # régénère demo/index.html après modification 
 
 **Installation sur Supabase**
 1. Créer le projet en région **eu-west-3 (Paris)**.
-2. Dans l’éditeur SQL, exécuter dans l’ordre : `001_schema.sql`, `002_fonctions_securite.sql`, `seed/01_referentiel.sql`, puis `003_durcissement.sql`, `004_comptes_manuels.sql`, `005_pause_dejeuner.sql`, `006_agents_par_semaine.sql`, `007_niveaux_astreinte.sql`, `008_sorties_en_cours_droits.sql`, `009_postes_couleurs.sql` et `010_sites_cascade.sql`.
+2. Dans l’éditeur SQL, exécuter dans l’ordre : `001_schema.sql`, `002_fonctions_securite.sql`, `seed/01_referentiel.sql`, puis `003_durcissement.sql`, `004_comptes_manuels.sql`, `005_pause_dejeuner.sql`, `006_agents_par_semaine.sql`, `007_niveaux_astreinte.sql`, `008_sorties_en_cours_droits.sql`, `009_postes_couleurs.sql`, `010_sites_cascade.sql` et `011_equipe_astreinte.sql`.
 3. Compléter `02_agents.local.sql` (noms, emails), vérifier les homonymes signalés, puis l'exécuter.
 4. Se déclarer admin : `update personnes set role = 'admin', email = 'prenom.nom@paysvoironnais.com' where …;`
 5. Authentication : activer la connexion par lien magique (email), garder les inscriptions ouvertes (le déclencheur refuse toute adresse non enregistrée), renseigner l'URL du site.

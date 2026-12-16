@@ -47,6 +47,20 @@
       return clone(rows);
     },
     async suppr(t, eq) { window.__API_LOG__.push(['suppr', t, eq]); D[t] = (D[t] || []).filter((x) => !match(x, { eq })); return []; },
-    async rpc(fn, a) { window.__API_LOG__.push(['rpc', fn, a]); return null; },
+    async rpc(fn, a) {
+      window.__API_LOG__.push(['rpc', fn, a]);
+      if (fn !== 'equipe_astreinte') return null;
+      // imitation de la fonction SQL : unités liées par des encadrants communs
+      const moi = D.personnes.find((p) => p.auth_user_id === window.__MOCK_UID__);
+      const gere = (pid) => D.affectations.filter((x) => x.personne_id === pid && x.est_encadrant).map((x) => x.unite_id);
+      const liees = (u) => new Set([u, ...D.affectations.filter((x) => x.unite_id === u && x.est_encadrant).flatMap((x) => gere(x.personne_id))]);
+      const miennes = new Set([...D.affectations.filter((x) => x.personne_id === moi.id).map((x) => x.unite_id),
+        ...D.astreintes.filter((x) => x.personne_id === moi.id && x.semaine_debut === a.vendredi).map((x) => x.unite_id)]);
+      const ok = new Set([...miennes].flatMap((u) => [...liees(u)]));
+      return D.astreintes.filter((x) => x.semaine_debut === a.vendredi && ok.has(x.unite_id)).map((x) => {
+        const u = D.unites.find((y) => y.id === x.unite_id), p = D.personnes.find((y) => y.id === x.personne_id), po = (D.postes || []).find((y) => y.id === x.poste_id);
+        return { unite_id: u.id, unite: u.nom, couleur: u.couleur, poste: po?.libelle || x.niveau, ordre: po?.ordre ?? 99, niveau: x.niveau, prenom: p.prenom, nom: p.nom, est_moi: p.id === moi.id };
+      }).sort((x, y) => x.unite_id - y.unite_id || x.ordre - y.ordre);
+    },
   };
 })();
