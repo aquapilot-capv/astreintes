@@ -62,7 +62,7 @@ L'accueil affiche les personnes d'astreinte de la semaine dans les unités qui t
 - **Cas 3** : en semaine, 2e fenêtre de la semaine avec repos max dans [7 h ; 9 h[ → 11 h.
 - **Pause déjeuner** (si définie pour le profil et le régime) : période d'astreinte ; une intervention y est payée mais n'intervient pas dans les repos.
 - **Cas 4** : le week-end, pas de repos continu de 24 h entre fin de poste du vendredi et prise de poste du lundi → 35 h.
-- Le repos court à partir de la fin de la dernière sortie de la fenêtre.
+- Le repos court à partir de la fin de la dernière intervention de la fenêtre.
 - Une intervention = départ du domicile → retour au domicile.
 - Ventilation paie sans double compte : dimanche/férié > nuit > jour.
 - Fériés calculés (Pâques, Ascension, Pentecôte) ; un férié en semaine allonge la fenêtre jusqu'au jour travaillé suivant.
