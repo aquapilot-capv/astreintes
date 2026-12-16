@@ -17,7 +17,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-.barre{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 16px;background:light-dark(#141517,#0c0d0e);color:#eceef0}
+.barre{position:sticky;top:0;z-index:50;box-shadow:0 2px 6px rgb(0 0 0/.25);display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 16px;background:light-dark(#141517,#0c0d0e);color:#eceef0}
 .marque{font-weight:600;text-decoration:none;font-size:17px}
 .barre nav{display:flex;flex-wrap:wrap;gap:4px;flex:1}
 .barre nav a{padding:8px 10px;border-radius:6px;text-decoration:none;min-height:40px;display:inline-flex;align-items:center}
