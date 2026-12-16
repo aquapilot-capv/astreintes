@@ -87,3 +87,4 @@ tr.clic{cursor:pointer}tr.clic:hover{background:var(--rest)}
 @media(max-width:600px){.sortie{grid-template-columns:minmax(0,1fr)}.sortie .act{flex-wrap:wrap}}
 .pastille{display:inline-flex;align-items:center;gap:6px;font-weight:500;color:var(--ink)}
 .pastille::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--u)}
+[hidden]{display:none!important}

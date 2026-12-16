@@ -38,6 +38,8 @@ const nomU = (id) => E.ref.unites.find((u) => u.id === id)?.nom || '—';
 const coulU = (id) => E.ref.unites.find((u) => u.id === id)?.couleur || '#5c6066';
 const posteDe = (a) => E.ref.postes.find((p) => p.id === a.poste_id);
 const libPoste = (a) => posteDe(a)?.libelle || NIV[a.niveau || 'technique'];
+const DOMAINES = { AEP: 'Eau potable', EU: 'Assainissement' };
+const libSite = (st) => st ? [st.nom?.toLowerCase().startsWith((st.categorie || '~').toLowerCase()) ? null : st.categorie, st.secteur, st.nom].filter(Boolean).join(' · ') : '';
 const pastille = (uid, txt) => `<span class="pastille" style="--u:${coulU(uid)}">${esc(txt ?? nomU(uid))}</span>`;
 
 async function chargerTout() {
@@ -339,6 +341,31 @@ async function vuePlanning(params) {
   }
 }
 
+// Listes en cascade : domaine → type d'ouvrage → secteur → ouvrage
+function cascadeSites(siteId, domaines) {
+  const sites = E.ref.sites.filter((x) => x.actif && domaines.includes(x.domaine));
+  const actuel = E.ref.sites.find((x) => x.id === siteId);
+  const tri = (t) => [...new Set(t.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+  const remplir = (sel, valeurs, choisi, vide = '—') => { sel.innerHTML = `<option value="">${vide}</option>` + valeurs.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(choisi ?? '') ? 'selected' : ''}>${esc(l)}</option>`).join(''); };
+  const dom = $('#dom'), cat = $('#cat'), sect = $('#sect'), site = $('#site');
+  remplir(dom, domaines.map((d) => [d, DOMAINES[d]]), actuel?.domaine || (domaines.length === 1 ? domaines[0] : ''), 'Choisir…');
+  $('#l-dom').hidden = domaines.length === 1;
+  const majCat = (choisi) => { remplir(cat, tri(sites.filter((x) => x.domaine === dom.value).map((x) => x.categorie)).map((c) => [c, c]), choisi, dom.value ? 'Choisir…' : '—'); majSect(actuel?.categorie === cat.value ? actuel?.secteur : null); };
+  const majSect = (choisi) => {
+    const secteurs = tri(sites.filter((x) => x.domaine === dom.value && x.categorie === cat.value).map((x) => x.secteur));
+    $('#l-sect').hidden = !secteurs.length;
+    remplir(sect, secteurs.map((x) => [x, x]), choisi, 'Tous les secteurs');
+    majSite(actuel?.id);
+  };
+  const majSite = (choisi) => {
+    const liste = sites.filter((x) => x.domaine === dom.value && x.categorie === cat.value && (!sect.value || x.secteur === sect.value))
+      .sort((x, y) => (x.secteur || '').localeCompare(y.secteur || '', 'fr') || x.nom.localeCompare(y.nom, 'fr'));
+    remplir(site, liste.map((x) => [x.id, sect.value || !x.secteur ? x.nom : `${x.secteur} · ${x.nom}`]), choisi, cat.value ? 'Choisir…' : '—');
+  };
+  dom.onchange = () => majCat(null); cat.onchange = () => majSect(null); sect.onchange = () => majSite(null);
+  majCat(actuel?.categorie);
+}
+
 // ---------------------------------------------------------------- vues : semaine
 async function vueSemaine(id) {
   const a = (await api.liste('astreintes', { eq: { id } }))[0];
@@ -349,7 +376,7 @@ async function vueSemaine(id) {
   const modifiable = a.statut !== 'validee' || estAdmin();
   const peutSaisir = modifiable && (gere || sienne);
   const nomType = (tid) => E.ref.types_intervention.find((t) => t.id === tid)?.libelle;
-  const nomSite = (i) => E.ref.sites.find((s) => s.id === i.site_id)?.nom || i.site_libre;
+  const nomSite = (i) => libSite(E.ref.sites.find((s) => s.id === i.site_id)) || i.site_libre;
   const nomCommune = (cid) => E.ref.communes.find((c) => c.id === cid)?.nom;
   const erreurs = r.anomalies.filter((x) => x.niveau === 'erreur');
   const rep = reposEnCours(r);
@@ -392,8 +419,12 @@ async function vueSemaine(id) {
       <label class="f">Retour au domicile<input type="datetime-local" id="ret" value="${defRet}" ${ouverte ? 'disabled' : 'required'}></label></div>
       <label class="c" style="margin-top:8px"><input type="checkbox" id="encours" ${ouverte ? 'checked' : ''}> Retour pas encore connu (sortie en cours)</label>
       ${gere ? `<div class="ligne" style="margin-top:10px"><label class="f">Commune<select id="com"><option value=""></option>${E.ref.communes.map((c) => `<option value="${c.id}" ${i?.commune_id === c.id ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}</select></label>
-        <label class="f">Site / ouvrage<select id="site"><option value=""></option>${E.ref.sites.filter((s) => s.actif).map((s) => `<option value="${s.id}" ${i?.site_id === s.id ? 'selected' : ''}>${esc(s.nom)}</option>`).join('')}</select></label>
-        <label class="f">Autre lieu<input id="libre" value="${esc(i?.site_libre || '')}" placeholder="adresse, abonné…"></label></div>
+        <label class="f">Autre lieu (champ libre)<input id="libre" value="${esc(i?.site_libre || '')}" placeholder="adresse, abonné, multi-sites…"></label></div>
+        <div class="ligne" id="cascade" style="margin-top:10px">
+          <label class="f" id="l-dom">Domaine<select id="dom"></select></label>
+          <label class="f">Type d’ouvrage<select id="cat"></select></label>
+          <label class="f" id="l-sect">Secteur<select id="sect"></select></label>
+          <label class="f">Ouvrage<select id="site"></select></label></div>
         <div class="ligne" style="margin-top:10px"><label class="f">Type d’intervention<select id="type"><option value=""></option>${typesG}</select></label></div>
         <label class="f" style="margin-top:10px">Motif / compte rendu<textarea id="motif">${esc(i?.motif || '')}</textarea></label>` : ''}
       <label class="f" style="margin-top:10px">Commentaire de l’agent<textarea id="comag" ${gere && !sienne ? 'readonly' : ''}>${esc(i?.commentaire_agent || '')}</textarea></label>
@@ -409,6 +440,7 @@ async function vueSemaine(id) {
         : await tenter(() => api.inserer('interventions', { ...ligne, astreinte_id: a.id }), 'Sortie ajoutée.');
       if (ok) vueSemaine(id);
     };
+    if (gere) cascadeSites(i?.site_id, ({ AEP: ['AEP'], EU: ['EU'] })[E.ref.unites.find((u) => u.id === a.unite_id)?.code] || ['AEP', 'EU']);
     $('#encours').onchange = () => { $('#ret').disabled = $('#encours').checked; $('#ret').required = !$('#encours').checked; if (!$('#encours').checked && !$('#ret').value) $('#ret').value = isoLocal(new Date()); };
     $('#dep').focus();
   };
@@ -691,8 +723,46 @@ async function vueAdminFeries(params) {
   $('#ff').onsubmit = async (e) => { e.preventDefault(); if (await tenter(() => api.inserer('jours_feries', { jour: $('#j').value, nom: $('#n').value.trim(), source: 'manuel' }), 'Ajouté.')) recharger(); };
 }
 
+async function vueAdminSites(params) {
+  const dom = params.get('d') || 'EU';
+  const q = (params.get('q') || '').toLowerCase();
+  const tous = E.ref.sites.filter((x) => x.domaine === dom || (!x.domaine && dom === 'AUTRE'));
+  const liste = tous.filter((x) => !q || libSite(x).toLowerCase().includes(q))
+    .sort((a, b) => (a.categorie || '').localeCompare(b.categorie || '', 'fr') || (a.secteur || '').localeCompare(b.secteur || '', 'fr') || a.nom.localeCompare(b.nom, 'fr'));
+  const dl = (id, vals) => `<datalist id="${id}">${[...new Set(vals.filter(Boolean))].sort().map((v) => `<option value="${esc(v)}">`).join('')}</datalist>`;
+  const champ = (x, k, lst) => `<input data-s="${x.id}" data-k="${k}" value="${esc(x[k] || '')}" ${lst ? `list="${lst}"` : ''} aria-label="${k}">`;
+  const autres = E.ref.sites.some((x) => !x.domaine);
+  $('#vue').innerHTML = ongletsAdmin('referentiels') + `<div class="onglets">${[['sites', 'Sites'], ['communes', 'Communes'], ['types_intervention', 'Types']].map(([k, l]) => `<a href="#/admin/referentiels?t=${k}" class="${k === 'sites' ? 'on' : ''}">${l}</a>`).join('')}</div>
+    <div class="onglets">${Object.entries(DOMAINES).concat(autres ? [['AUTRE', 'Sans domaine']] : []).map(([k, l]) => `<a href="#/admin/referentiels?t=sites&d=${k}" class="${k === dom ? 'on' : ''}">${l} (${E.ref.sites.filter((x) => (x.domaine || 'AUTRE') === k).length})</a>`).join('')}</div>
+    ${dl('l-cat', E.ref.sites.filter((x) => x.domaine === dom).map((x) => x.categorie))}${dl('l-sect', E.ref.sites.filter((x) => x.domaine === dom).map((x) => x.secteur))}
+    <section class="carte"><h2>Nouvel ouvrage — ${esc(DOMAINES[dom] || 'sans domaine')}</h2>
+      <form id="fn" class="ligne"><label class="f">Type d’ouvrage<input id="n-cat" list="l-cat" required placeholder="${dom === 'EU' ? 'PR, Usine…' : 'Réservoir, Source…'}"></label>
+        <label class="f">Secteur (facultatif)<input id="n-sect" list="l-sect" placeholder="${dom === 'EU' ? 'ex. Chartreuse' : ''}"></label>
+        <label class="f">Nom<input id="n-nom" required></label><button class="pri">Ajouter</button></form></section>
+    <section class="carte"><div class="ligne" style="justify-content:space-between"><h2 style="margin:0">${liste.length} ouvrage(s)</h2><label class="f" style="flex:0 0 260px">Rechercher<input id="q" value="${esc(q)}"></label></div>
+      <div class="scroll" style="margin-top:10px"><table><thead><tr><th>Domaine</th><th>Type d’ouvrage</th><th>Secteur</th><th>Nom</th><th>Actif</th></tr></thead><tbody>
+      ${liste.map((x) => `<tr><td><select data-s="${x.id}" data-k="domaine" aria-label="domaine">${Object.entries(DOMAINES).map(([k, l]) => `<option value="${k}" ${x.domaine === k ? 'selected' : ''}>${l}</option>`).join('')}${x.domaine ? '' : '<option selected value="">—</option>'}</select></td>
+        <td>${champ(x, 'categorie', 'l-cat')}</td><td>${champ(x, 'secteur', 'l-sect')}</td><td>${champ(x, 'nom')}</td>
+        <td><input type="checkbox" data-s="${x.id}" data-k="actif" ${x.actif ? 'checked' : ''} aria-label="actif"></td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="mute petit">Les listes de saisie se construisent à partir de ces champs : domaine → type d’ouvrage → secteur → ouvrage. Décochez « Actif » pour retirer un ouvrage des listes sans perdre l’historique.</p></section>`;
+  const recharger = async () => { E.ref.sites = await api.liste('sites'); };
+  $('#q').onchange = () => (location.hash = `#/admin/referentiels?t=sites&d=${dom}&q=${encodeURIComponent($('#q').value)}`);
+  for (const el of document.querySelectorAll('[data-s]')) el.onchange = async () => {
+    const k = el.dataset.k; const v = el.type === 'checkbox' ? el.checked : el.value.trim() || null;
+    if (k === 'nom' && !v) return toast('Le nom est obligatoire.', true);
+    if (await tenter(() => api.maj('sites', { id: Number(el.dataset.s) }, { [k]: v }), 'Enregistré.')) await recharger();
+  };
+  $('#fn').onsubmit = async (e) => {
+    e.preventDefault();
+    const ligne = { domaine: dom === 'AUTRE' ? null : dom, categorie: $('#n-cat').value.trim(), secteur: $('#n-sect').value.trim() || null, nom: $('#n-nom').value.trim() };
+    if (await tenter(() => api.inserer('sites', ligne), 'Ouvrage ajouté.')) { await recharger(); vueAdminSites(params); }
+  };
+}
+
 async function vueAdminReferentiels(params) {
   const t = params.get('t') || 'sites';
+  if (t === 'sites') return vueAdminSites(params);
   const conf = { sites: ['Sites / ouvrages', 'nom'], communes: ['Communes', 'nom'], types_intervention: ['Types d’intervention', 'libelle'] }[t];
   const lignes = [...E.ref[t]].sort((a, b) => (a.categorie || '').localeCompare(b.categorie || '') || a[conf[1]].localeCompare(b[conf[1]]));
   $('#vue').innerHTML = ongletsAdmin('referentiels') + `<div class="onglets">${[['sites', 'Sites'], ['communes', 'Communes'], ['types_intervention', 'Types']].map(([k, l]) => `<a href="#/admin/referentiels?t=${k}" class="${k === t ? 'on' : ''}">${l}</a>`).join('')}</div>
