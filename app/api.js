@@ -1,6 +1,11 @@
 // Seul fichier qui parle à Supabase. Pour les tests, window.__API_MOCK__ le remplace.
 import { SUPABASE_URL, SUPABASE_CLE } from './config.js';
 
+// Efface la session Supabase gardée dans le navigateur (clés sb-…-auth-token)
+export function purgerSession() {
+  try { Object.keys(localStorage).filter((k) => k.startsWith('sb-')).forEach((k) => localStorage.removeItem(k)); } catch (_) {}
+}
+
 function creerApiSupabase() {
   const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE, {
     auth: { flowType: 'pkce', persistSession: true, detectSessionInUrl: true },
@@ -16,7 +21,10 @@ function creerApiSupabase() {
   }
 
   return {
-    async session() { return ok(await sb.auth.getSession()).session; },
+    async session() {
+      const delai = new Promise((_, ko) => setTimeout(() => ko(new Error('DELAI_SESSION')), 8000));
+      return ok(await Promise.race([sb.auth.getSession(), delai])).session;
+    },
     onAuth(cb) { sb.auth.onAuthStateChange((_e, s) => cb(s)); },
     async envoyerCode(email) {
       ok(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } }));
@@ -24,7 +32,12 @@ function creerApiSupabase() {
     async verifierCode(email, token) { ok(await sb.auth.verifyOtp({ email, token, type: 'email' })); },
     async connexionMotDePasse(email, password) { ok(await sb.auth.signInWithPassword({ email, password })); },
     async changerMotDePasse(password) { ok(await sb.auth.updateUser({ password })); },
-    async deconnexion() { await sb.auth.signOut(); },
+    // Déconnexion locale, bornée dans le temps, puis purge de la session stockée :
+    // évite de rester bloqué si le serveur ne répond pas ou si un verrou reste pris.
+    async deconnexion() {
+      try { await Promise.race([sb.auth.signOut({ scope: 'local' }), new Promise((r) => setTimeout(r, 3000))]); } catch (_) {}
+      purgerSession();
+    },
 
     async liste(table, f = {}) {
       let q = filtrer(sb.from(table).select(f.select || '*'), f);

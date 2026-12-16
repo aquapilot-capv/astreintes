@@ -1026,7 +1026,16 @@ async function router() {
 
 async function demarrer() {
   try {
-    E.session = await api.session();
+    try { E.session = await api.session(); }
+    catch (e) {
+      if (e.message !== 'DELAI_SESSION') throw e;
+      // Session bloquée (souvent après une déconnexion interrompue) : on repart propre
+      try { localStorage && Object.keys(localStorage).filter((k) => k.startsWith('sb-')).forEach((k) => localStorage.removeItem(k)); } catch (_) {}
+      if (!sessionStorage.getItem('reinitSession')) { sessionStorage.setItem('reinitSession', '1'); return location.reload(); }
+      sessionStorage.removeItem('reinitSession');
+      return vueConnexion('Le serveur met du temps à répondre. Vérifiez votre connexion puis reconnectez-vous.');
+    }
+    sessionStorage.removeItem('reinitSession');
     if (!E.session) return vueConnexion();
     await chargerTout();
     if (!E.moi) { await api.deconnexion(); return vueConnexion('Votre compte n’est pas enregistré ou a été désactivé. Contactez un administrateur.'); }

@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="app/icone-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app/style.css?v=2026-12-16d">
+<link rel="stylesheet" href="app/style.css?v=2026-12-16e">
 </head>
 <body>
 <header class="barre">
@@ -19,8 +19,20 @@
   <div id="qui"></div>
 </header>
 <main id="vue"><p class="mute">Chargement…</p></main>
+<script>
+// Filet de sécurité : si l'appli n'a rien affiché au bout de 10 s, proposer de repartir de zéro
+setTimeout(function () {
+  var v = document.getElementById('vue');
+  if (!v || v.textContent.trim() !== 'Chargement…') return;
+  v.innerHTML = '<p class="mute">Le chargement est anormalement long.</p><p><button class="pri" id="reinit">Réinitialiser la connexion</button></p><p class="mute petit">Vous devrez vous reconnecter. Vos données ne sont pas touchées.</p>';
+  document.getElementById('reinit').onclick = function () {
+    try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('sb-') === 0) localStorage.removeItem(k); }); } catch (e) {}
+    location.hash = ''; location.reload();
+  };
+}, 10000);
+</script>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
-<script type="module" src="app/main.js?v=2026-12-16d"></script>
+<script type="module" src="app/main.js?v=2026-12-16e"></script>
 </body>
 </html>
