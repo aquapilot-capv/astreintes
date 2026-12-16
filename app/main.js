@@ -6,7 +6,8 @@ import * as M from '../src/moteur.js';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (d) => new Date(d).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const fmtJ = (d) => new Date(d).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+const fmtJ = (d) => new Date(d).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+const fmtL = (d) => new Date(d).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const fmtH = (h) => { const m = Math.round((h || 0) * 60); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
 const isoLocal = (d) => new Date(d).toLocaleString('sv-SE').slice(0, 16).replace(' ', 'T');
 const hm = (t) => (t || '').slice(0, 5);
@@ -240,11 +241,11 @@ async function vueAccueil() {
       <div class="mute petit">${r.totaux.nbSorties} sortie(s) · ${esc(fmtH(r.totaux.heures))} · ${a.statut === 'validee' ? 'semaine validée' : 'en cours'}</div></a>`;
   }).join('');
   const mesFutures = (await api.liste('astreintes', { eq: { personne_id: E.moi.id }, gte: { semaine_debut: semaines[1] }, order: 'semaine_debut' })).slice(0, 6);
-  $('#vue').innerHTML = `<h1>Aujourd’hui</h1><p class="mute">Semaine d’astreinte du ${esc(fmtJ(v))} au ${esc(fmtJ(M.ajouterJours(v, 7)))}</p>
+  $('#vue').innerHTML = `<h1>Aujourd’hui</h1><p class="mute">Semaine d’astreinte du ${esc(fmtL(v))} au ${esc(fmtL(M.ajouterJours(v, 7)))}</p>
     ${blocMoi}${blocSurv}${blocEquipe}
     ${role() === 'agent' ? (blocMoi || blocEquipe ? '' : '<div class="carte mute">Vous n’êtes pas d’astreinte cette semaine.</div>')
       : `<div class="grille">${cartes || '<div class="carte mute">Aucune astreinte planifiée cette semaine dans vos unités.</div>'}</div>`}
-    ${mesFutures.length ? `<div class="carte"><h2>Mes prochaines astreintes</h2>${mesFutures.map((a) => `<div><a href="#/semaine/${a.id}">${esc(fmtJ(a.semaine_debut))} — ${esc(nomU(a.unite_id))} (${esc(NIV_COURT[a.niveau || 'technique'])})</a></div>`).join('')}</div>` : ''}`;
+    ${mesFutures.length ? `<div class="carte"><h2>Mes prochaines astreintes</h2>${mesFutures.map((a) => `<div><a href="#/semaine/${a.id}">${esc(fmtL(a.semaine_debut))} — ${esc(nomU(a.unite_id))} (${esc(NIV_COURT[a.niveau || 'technique'])})</a></div>`).join('')}</div>` : ''}`;
   for (const b of document.querySelectorAll('[data-part]')) b.onclick = async () => {
     b.disabled = true;
     const com = $(`#com-part-${b.dataset.part}`)?.value.trim() || null;
@@ -394,7 +395,7 @@ async function vueSemaine(id) {
   const rep = reposEnCours(r);
 
   $('#vue').innerHTML = `
-    <div class="mute">${pastille(a.unite_id)} semaine du ${esc(fmtJ(a.semaine_debut))} au ${esc(fmtJ(M.ajouterJours(M.parseLocal(a.semaine_debut), 7)))}</div>
+    <div class="mute">${pastille(a.unite_id)} semaine du ${esc(fmtL(a.semaine_debut))} au ${esc(fmtL(M.ajouterJours(M.parseLocal(a.semaine_debut), 7)))}</div>
     <h1>${esc(nomP(a.personne_id))} <span class="badge b-gris">${esc(libPoste(a))}</span> ${a.statut === 'validee' ? '<span class="badge b-val">validée</span>' : ''}</h1>
     ${a.niveau === 'encadrant' ? '<p class="mute petit">Encadrant d’astreinte : notez ici les périodes de gestion (téléphone, supervision, coordination) quand elles deviennent longues ou contraignantes. Elles comptent pour les repos et le paiement comme une sortie.</p>' : ''}
     ${rep ? `<div class="statut-repos repos">En repos obligatoire jusqu’à ${esc(fmt(rep.reprise))}</div>` : ''}
@@ -477,7 +478,7 @@ async function vueSemaine(id) {
 async function vueMes() {
   const as = await api.liste('astreintes', { eq: { personne_id: E.moi.id }, order: 'semaine_debut', desc: true });
   $('#vue').innerHTML = `<h1>Mes astreintes</h1><div class="carte scroll"><table class="stack"><thead><tr><th>Semaine</th><th>Unité</th><th>Niveau</th><th>État</th><th class="n">Sorties</th><th class="n">Repos</th></tr></thead><tbody>
-    ${as.map((a) => `<tr class="clic" data-go="${a.id}"><td><a href="#/semaine/${a.id}">${esc(fmtJ(a.semaine_debut))}</a></td><td>${esc(nomU(a.unite_id))}</td><td>${esc(NIV_COURT[a.niveau || 'technique'])}</td>
+    ${as.map((a) => `<tr class="clic" data-go="${a.id}"><td><a href="#/semaine/${a.id}">${esc(fmtL(a.semaine_debut))}</a></td><td>${esc(nomU(a.unite_id))}</td><td>${esc(NIV_COURT[a.niveau || 'technique'])}</td>
       <td>${a.statut === 'validee' ? '<span class="badge b-val">validée</span>' : '<span class="badge b-gris">en cours</span>'}</td>
       <td class="n">${a.resultat?.totaux?.nbSorties ?? ''}</td><td class="n">${a.resultat?.totaux?.nbRepos ?? ''}</td></tr>`).join('') || '<tr><td colspan="5" class="mute">Aucune astreinte.</td></tr>'}
     </tbody></table></div>`;
