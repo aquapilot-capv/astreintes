@@ -32,6 +32,7 @@ function creerApiSupabase() {
       return ok(await q);
     },
     async inserer(table, ligne) { return ok(await sb.from(table).insert(ligne).select().single()); },
+    async insererPlusieurs(table, lignes) { return ok(await sb.from(table).insert(lignes).select()); },
     async maj(table, eq, patch) { return ok(await filtrer(sb.from(table).update(patch), { eq }).select()); },
     async suppr(table, eq) { return ok(await filtrer(sb.from(table).delete(), { eq })); },
     async rpc(fn, args) { return ok(await sb.rpc(fn, args)); },
