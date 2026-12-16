@@ -292,7 +292,7 @@ async function vuePlanning(params) {
   $('#vue').innerHTML = `<h1>Planning d’astreinte</h1>
     <div class="onglets">${us.map((u) => `<a href="#/planning?u=${u.id}&y=${an}" class="${u.id === uid ? 'on' : ''}" style="border-left:6px solid ${coulU(u.id)}">${esc(u.nom)}</a>`).join('')}</div>
     <div class="ligne" style="margin-bottom:12px"><label class="f" style="flex:0 0 140px">Année<select id="an">${[an - 1, an, an + 1].map((y) => `<option ${y === an ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
-      <a class="btn" href="#/planning?u=${uid}&y=${new Date().getFullYear()}&ici=1">Semaine en cours</a>
+      <button type="button" id="ici">Semaine en cours</button>
       ${estAdmin() ? '<a class="btn" href="#/admin/planning">Importer / exporter un planning (CSV)</a>' : ''}</div>
     <div class="carte scroll" style="border-top:6px solid ${coulU(uid)}"><table class="stack"><thead><tr><th>Semaine</th>${colonnes.map((c) => `<th>${esc(c.titre)}${c.poste.niveau === 'encadrant' ? ' <span class="mute petit">(encadrant)</span>' : ''}</th>`).join('')}<th>État</th><th></th></tr></thead><tbody>
     ${semaines.map((s) => {
@@ -311,7 +311,13 @@ async function vuePlanning(params) {
     }).join('')}</tbody></table></div>`;
   $('#an').onchange = () => (location.hash = `#/planning?u=${uid}&y=${$('#an').value}`);
   const ligneIci = document.getElementById('sem-' + M.ymd(v));
-  if (ligneIci && (an === new Date().getFullYear())) setTimeout(() => ligneIci.scrollIntoView({ block: 'center' }), 50);
+  const allerIci = (doux) => ligneIci?.scrollIntoView({ block: 'center', behavior: doux ? 'smooth' : 'auto' });
+  // Bouton : on défile sur place, sans recharger la page (évite le saut en haut de liste)
+  $('#ici').onclick = () => {
+    if (ligneIci) return allerIci(true);
+    location.hash = `#/planning?u=${uid}&y=${v.getFullYear()}`;   // autre année affichée : on bascule, le défilement suit
+  };
+  if (ligneIci) requestAnimationFrame(() => allerIci(false));
   // Validation groupée des semaines terminées de l'unité
   const limite = M.ymd(M.ajouterJours(v, -7));   // semaines dont le vendredi de fin est passé
   const aValider = await api.liste('astreintes', { eq: { unite_id: uid, statut: 'planifiee' }, lte: { semaine_debut: limite } });
@@ -1010,9 +1016,9 @@ async function router() {
   const r = ROUTES.find((x) => x.re.test(chemin) && (!x.si || x.si())) || ROUTES[0];
   $('#nav').innerHTML = ROUTES.filter((x) => x.nav && (!x.si || x.si())).map((x) => `<a href="${x.lien}" class="${x === r || (x.lien.startsWith('#/admin') && chemin.startsWith('#/admin')) ? 'on' : ''}">${x.nav === 'Bilans' && role() === 'agent' ? 'Mon bilan' : x.nav}</a>`).join('');
   $('#vue').innerHTML = '<p class="mute">Chargement…</p>';
+  window.scrollTo(0, 0);
   try { await r.vue(new URLSearchParams(qs || ''), chemin.match(r.re)); }
   catch (e) { console.error(e); $('#vue').innerHTML = `<div class="anom">Erreur : ${esc(e.message)}</div>`; }
-  window.scrollTo(0, 0);
 }
 
 async function demarrer() {
