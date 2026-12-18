@@ -7,6 +7,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (d) => new Date(d).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const fmtJ = (d) => new Date(d).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+const fmtHeure = (d) => new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const fmtL = (d) => new Date(d).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const fmtH = (h) => { const m = Math.round((h || 0) * 60); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
 const isoLocal = (d) => new Date(d).toLocaleString('sv-SE').slice(0, 16).replace(' ', 'T');
@@ -196,8 +197,11 @@ async function vueAccueil() {
     const enc = a.niveau === 'encadrant';
     return o ? `<section class="carte" style="border:2px solid var(--acc)"><h2>${enc ? 'Gestion en cours' : 'Intervention en cours'}</h2>
         <div class="statut-repos repos">Partie le ${esc(fmt(o.depart))} · depuis ${esc(fmtH(dureeDepuis(o.depart)))}</div>
+        ${o.confirme_le ? `<div class="mute petit">Toujours ${enc ? 'en gestion' : 'en intervention'} confirmé à ${esc(fmtHeure(o.confirme_le))}</div>` : ''}
+        ${o.prochain_rappel && new Date(o.prochain_rappel) > now ? `<div class="mute petit">Prochain rappel vers ${esc(fmtHeure(o.prochain_rappel))} si vous n’avez pas noté votre retour.</div>` : ''}
         <label class="f">Commentaire (facultatif)<textarea id="com-${o.id}">${esc(o.commentaire_agent || '')}</textarea></label>
-        <p><button class="pri" data-rentre="${o.id}" style="font-size:18px;min-height:56px">${enc ? 'J’ai terminé' : 'Je suis rentré(e) chez moi'}</button></p></section>`
+        <p class="ligne" style="gap:8px"><button class="pri" data-rentre="${o.id}" style="font-size:18px;min-height:56px">${enc ? 'J’ai terminé' : 'Je suis rentré(e) chez moi'}</button>
+          <button data-confirme="${o.id}" style="min-height:56px">${enc ? 'Toujours en gestion' : 'Toujours en intervention'} (+${seuil} h)</button></p></section>`
       : `<section class="carte" style="border-left:6px solid ${coulU(a.unite_id)}"><h2>${esc(libPoste(a))} — ${esc(nomU(a.unite_id))}</h2>
         <label class="f">Commentaire (facultatif)<input id="com-part-${a.id}" placeholder="ex. appel supervision, PR Volouise"></label>
         <p><button class="pri" data-part="${a.id}" style="font-size:18px;min-height:56px">${enc ? 'Je commence une gestion d’intervention' : 'Je pars en intervention'}</button></p>
@@ -209,10 +213,11 @@ async function vueAccueil() {
     .filter(({ a }) => a && a.personne_id !== E.moi.id && peutGerer(a.unite_id))
     .sort((x, y) => new Date(x.i.depart) - new Date(y.i.depart));
   const blocSurv = aSurveiller.length ? `<section class="carte"><h2>Interventions en cours</h2>
-    ${aSurveiller.map(({ i, a }) => { const h = dureeDepuis(i.depart), alerte = h >= seuil;
+    ${aSurveiller.map(({ i, a }) => { const h = dureeDepuis(i.depart), alerte = dureeDepuis(i.confirme_le || i.depart) >= seuil;
       return `<div class="sortie"${alerte ? ' style="background:color-mix(in srgb,var(--acc) 12%,transparent);padding:10px;border-radius:6px"' : ''}><div>
         <b>${esc(nomP(a.personne_id))}</b> — ${esc(nomU(a.unite_id))} · depuis le ${esc(fmt(i.depart))} (${esc(fmtH(h))})
-        ${alerte ? `<div style="color:var(--acc);font-weight:500">Pas d’heure de retour depuis plus de ${seuil} h : appelez l’agent pour vous assurer qu’il est bien rentré, puis notez l’heure.</div>` : ''}
+        ${i.confirme_le ? `<div class="mute petit">L’agent a confirmé être toujours en intervention à ${esc(fmtHeure(i.confirme_le))}</div>` : ''}
+        ${alerte ? `<div style="color:var(--acc);font-weight:500">Ni retour ni confirmation depuis plus de ${seuil} h : appelez l’agent pour vous assurer que tout va bien, puis notez l’heure de retour.</div>` : ''}
         ${i.commentaire_agent ? `<div class="mute petit">${esc(i.commentaire_agent)}</div>` : ''}</div>
         <div class="act"><button data-rentre="${i.id}">Noter le retour maintenant</button><a class="btn" href="#/semaine/${a.id}">Ouvrir</a></div></div>`; }).join('')}
     </section>` : '';
@@ -242,7 +247,7 @@ async function vueAccueil() {
   }).join('');
   const mesFutures = (await api.liste('astreintes', { eq: { personne_id: E.moi.id }, gte: { semaine_debut: semaines[1] }, order: 'semaine_debut' })).slice(0, 6);
   $('#vue').innerHTML = `<h1>Aujourd’hui</h1><p class="mute">Semaine d’astreinte du ${esc(fmtL(v))} au ${esc(fmtL(M.ajouterJours(v, 7)))}</p>
-    ${blocMoi}${blocSurv}${blocEquipe}
+    <div id="alertes"></div>${blocMoi}${blocSurv}${blocEquipe}
     ${role() === 'agent' ? (blocMoi || blocEquipe ? '' : '<div class="carte mute">Vous n’êtes pas d’astreinte cette semaine.</div>')
       : `<div class="grille">${cartes || '<div class="carte mute">Aucune astreinte planifiée cette semaine dans vos unités.</div>'}</div>`}
     ${mesFutures.length ? `<div class="carte"><h2>Mes prochaines astreintes</h2>${mesFutures.map((a) => `<div><a href="#/semaine/${a.id}">${esc(fmtL(a.semaine_debut))} — ${esc(nomU(a.unite_id))} (${esc(NIV_COURT[a.niveau || 'technique'])})</a></div>`).join('')}</div>` : ''}`;
@@ -252,6 +257,12 @@ async function vueAccueil() {
     if (await tenter(() => api.inserer('interventions', { astreinte_id: b.dataset.part, depart: new Date().toISOString(), retour: null, commentaire_agent: com }), 'Départ enregistré. Bonne intervention.')) vueAccueil();
     else b.disabled = false;
   };
+  for (const b of document.querySelectorAll('[data-confirme]')) b.onclick = async () => {
+    b.disabled = true;
+    if (await tenter(() => api.maj('interventions', { id: b.dataset.confirme }, { confirme_le: new Date().toISOString() }), `C’est noté : prochain rappel dans ${seuil} h.`)) vueAccueil();
+    else b.disabled = false;
+  };
+  afficherAlertes();
   for (const b of document.querySelectorAll('[data-rentre]')) b.onclick = async () => {
     b.disabled = true;
     const com = $(`#com-${b.dataset.rentre}`)?.value.trim();
@@ -260,6 +271,50 @@ async function vueAccueil() {
   // rafraîchissement automatique de l'accueil (alertes de retour)
   clearTimeout(E.rafraich);
   E.rafraich = setTimeout(() => { if ((location.hash || '#/').split('?')[0] === '#/' || location.hash === '') vueAccueil(); }, 60000);
+}
+
+// ---------------------------------------------------------------- alertes (notifications push)
+const pushPossible = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const estIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+const estInstallee = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const b64VersOctets = (b64) => { const p = '='.repeat((4 - (b64.length % 4)) % 4); const s = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, (c) => c.charCodeAt(0)); };
+async function abonnementActuel() {
+  if (!pushPossible() || Notification.permission !== 'granted') return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+async function enregistrerAbonnement(sub) {
+  const j = sub.toJSON();
+  const deja = await api.liste('push_abonnements', { eq: { endpoint: j.endpoint } });
+  if (!deja.length) await api.inserer('push_abonnements', { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, appareil: navigator.userAgent.slice(0, 200) });
+}
+async function activerAlertes() {
+  if (await Notification.requestPermission() !== 'granted') throw new Error('Les notifications sont bloquées pour ce site : autorisez-les dans les réglages du navigateur, puis réessayez.');
+  const cle = await api.rpc('cle_push_publique');
+  if (!cle) throw new Error('Le service d’alertes démarre : réessayez dans 5 minutes.');
+  const reg = await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready;
+  const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64VersOctets(cle) });
+  await enregistrerAbonnement(sub);
+}
+async function desactiverAlertes() {
+  const sub = await abonnementActuel();
+  if (sub) { await api.suppr('push_abonnements', { endpoint: sub.endpoint }); await sub.unsubscribe(); }
+}
+async function afficherAlertes() {
+  const zone = $('#alertes'); if (!zone) return;
+  let sub = null; try { sub = await abonnementActuel(); if (sub) await enregistrerAbonnement(sub); } catch (e) { console.warn(e); }
+  if (sub) { zone.innerHTML = `<p class="mute petit">🔔 Alertes activées sur cet appareil · <button class="lien" id="alertes-off">désactiver</button></p>`; }
+  else if (!pushPossible()) {
+    zone.innerHTML = estIOS() && !estInstallee()
+      ? `<div class="carte petit">🔔 Pour recevoir les alertes d’intervention sur iPhone, installez d’abord l’application : bouton Partager → <i>Sur l’écran d’accueil</i>, puis ouvrez-la depuis l’icône.</div>` : '';
+  } else {
+    zone.innerHTML = `<div class="carte" style="border-left:6px solid var(--acc)"><b>🔔 Recevoir les alertes sur cet appareil</b>
+      <p class="mute petit" style="margin:4px 0 8px">Rappel si une intervention reste ouverte plus de ${M.PARAMS_DEFAUT.alerteRetourHeures} h sans retour ni confirmation (à l’agent et à ses encadrants).</p>
+      <button class="pri" id="alertes-on">Activer les alertes</button></div>`;
+  }
+  const on = $('#alertes-on'), off = $('#alertes-off');
+  if (on) on.onclick = async () => { on.disabled = true; if (await tenter(activerAlertes, 'Alertes activées sur cet appareil.')) afficherAlertes(); else on.disabled = false; };
+  if (off) off.onclick = async () => { if (await tenter(desactiverAlertes, 'Alertes désactivées sur cet appareil.')) afficherAlertes(); };
 }
 
 // ---------------------------------------------------------------- vues : planning
@@ -701,7 +756,7 @@ const LIB_PARAMS = {
   nuitDebut: 'Début de la plage de nuit (heure)', nuitFin: 'Fin de la plage de nuit (heure)', seuilNuitHeures: 'Cas 1 : seuil d’heures de nuit cumulées',
   seuilNuitStrict: 'Cas 1 : strictement supérieur au seuil', reposMinHeures: 'Cas 2 : repos continu minimal (h)', reposReduitMaxHeures: 'Cas 3 : repos réduit si inférieur à (h)',
   nbReposReduitsDeclencheur: 'Cas 3 : déclenché à la N-ième occurrence', reposCompensateurHeures: 'Durée du repos cas 1 à 3 (h)', rhcHeures: 'Cas 4 : repos hebdomadaire continu exigé (h)',
-  reposHebdoHeures: 'Durée du repos cas 4 (h)', alerteRetourHeures: 'Alerte si pas d’heure de retour après (h)', ferieCommeWeekend: 'Férié en semaine traité comme un week-end', lundiPentecoteFerie: 'Lundi de Pentecôte férié',
+  reposHebdoHeures: 'Durée du repos cas 4 (h)', alerteRetourHeures: 'Rappel si ni retour ni confirmation après (h), renouvelé', ferieCommeWeekend: 'Férié en semaine traité comme un week-end', lundiPentecoteFerie: 'Lundi de Pentecôte férié',
 };
 async function vueAdminRegles() {
   const v = E.ref.regles_versions[0];
@@ -1014,7 +1069,7 @@ function vueAide() {
       <li>Ouvrez <a href="#/">Aujourd’hui</a> au moment de partir et appuyez sur <b>Je pars en intervention</b>. Ajoutez un commentaire si besoin (site, motif).</li>
       <li>De retour chez vous, appuyez sur <b>Je suis rentré(e) chez moi</b>. L’heure est notée automatiquement, vous pouvez la corriger.</li>
       <li>Oublié sur le moment ? Ouvrez votre semaine dans <a href="#/mes">Mes astreintes</a> et utilisez <b>Ajouter une intervention</b> avec les bonnes heures.</li></ol>
-      <p>Une intervention sans heure de retour reste « en cours » : passé ${M.PARAMS_DEFAUT.alerteRetourHeures} h, l’encadrant voit une alerte pour vérifier que tout va bien.</p>
+      <p>Une intervention sans heure de retour reste « en cours ». Toutes les ${M.PARAMS_DEFAUT.alerteRetourHeures} h sans retour ni confirmation, vous recevez un rappel et vos encadrants une alerte. Sur une intervention longue (casse, réparation), appuyez sur <b>Toujours en intervention</b> : le délai repart pour ${M.PARAMS_DEFAUT.alerteRetourHeures} h et vos encadrants voient l’heure de votre confirmation.</p>
       <p>La carte <b>Équipe d’astreinte cette semaine</b> indique qui est d’astreinte avec vous (elle bascule sur la nouvelle semaine le vendredi à minuit).</p>`)}
 
     ${bloc('Lire le résultat d’une semaine', `<ul>
@@ -1034,7 +1089,7 @@ function vueAide() {
       <li><a href="#/planning">Planning</a> : choisissez l’unité puis l’agent de chaque poste, semaine par semaine. Le bouton <b>Semaine en cours</b> vous ramène à la semaine actuelle.</li>
       <li>Vous ne voyez et ne modifiez que les unités que vous encadrez.</li>
       <li>Dans une semaine, vous pouvez ajouter, corriger ou supprimer les interventions (site, type d’intervention, commentaire).</li>
-      <li><b>Interventions en cours</b> (page Aujourd’hui) : une intervention sans retour depuis plus de ${M.PARAMS_DEFAUT.alerteRetourHeures} h s’affiche en alerte. Appelez l’agent, puis <b>Noter le retour maintenant</b>.</li>
+      <li><b>Interventions en cours</b> (page Aujourd’hui) : une intervention sans retour ni confirmation de l’agent depuis plus de ${M.PARAMS_DEFAUT.alerteRetourHeures} h s’affiche en alerte, et vous recevez une notification (renouvelée toutes les ${M.PARAMS_DEFAUT.alerteRetourHeures} h). Appelez l’agent, puis <b>Noter le retour maintenant</b>.</li>
       <li><b>Valider</b> une semaine la fige pour la paie (impossible tant qu’une intervention est en cours ou hors période d’astreinte). Dans le Planning, <b>Valider les semaines sans erreur</b> valide d’un coup toutes les semaines terminées.</li></ul>`) : ''}
 
     ${r === 'admin' ? bloc('Administrateur', `<ul>
@@ -1042,6 +1097,12 @@ function vueAide() {
       <li><b>Planning de l’année suivante</b> : <a href="#/admin/planning">Importer / exporter un planning (CSV)</a>, au même format que l’onglet Listing_Astreintes.</li>
       <li><b>Horaires et régimes</b> (classique / orange / rouge, pauses déjeuner), <b>Règles</b> (versionnées par date d’effet : une nouvelle règle ne modifie pas le passé), <b>Fériés</b> (ponts à ajouter), <b>Sites</b>, <b>Unités et postes</b>.</li>
       <li>Ne jamais mettre la clé secrète (« service_role ») dans l’application : seule la clé publique y figure.</li></ul>`) : ''}
+
+    ${bloc('Recevoir les alertes sur mon téléphone', `<ol>
+      <li>Sur la page <a href="#/">Aujourd’hui</a>, appuyez sur <b>Activer les alertes</b> et acceptez les notifications.</li>
+      <li>À faire sur chaque appareil (téléphone, PC). Sur <b>iPhone</b>, installez d’abord l’application sur l’écran d’accueil (rubrique suivante) et ouvrez-la depuis l’icône.</li>
+      <li>Vous recevez ensuite un rappel si votre intervention reste ouverte ${M.PARAMS_DEFAUT.alerteRetourHeures} h sans retour ni confirmation ; les encadrants reçoivent l’alerte des agents de leurs unités.</li></ol>
+      <p class="mute">Pour arrêter : lien « désactiver » sur la page Aujourd’hui.</p>`)}
 
     ${bloc('Installer l’application sur un téléphone', `<ul>
       <li><b>Android (Chrome)</b> : menu ⋮ → <i>Ajouter à l’écran d’accueil</i>.</li>
@@ -1116,6 +1177,7 @@ async function demarrer() {
     if (!E.moi) { await api.deconnexion(); return vueConnexion('Votre compte n’est pas enregistré ou a été désactivé. Contactez un administrateur.'); }
     $('#qui').innerHTML = `<span>${esc(nomP(E.moi.id))} · ${esc(ROLES[role()])}</span><a class="btn" href="#/mot-de-passe" style="min-height:36px;border-color:#555;background:transparent;color:inherit">Mot de passe</a><button id="deco">Déconnexion</button>`;
     $('#deco').onclick = async () => { await api.deconnexion(); location.hash = ''; location.reload(); };
+    if (pushPossible()) navigator.serviceWorker.register('sw.js').catch((e) => console.warn(e));
     window.onhashchange = router;
     router();
   } catch (e) { console.error(e); $('#vue').innerHTML = `<div class="anom">Impossible de se connecter au serveur : ${esc(e.message)}</div>`; }

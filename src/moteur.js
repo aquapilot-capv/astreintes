@@ -33,7 +33,7 @@ export const PARAMS_DEFAUT = Object.freeze({
   reposHebdoHeures: 35,          // durée du repos Cas 4
   ferieCommeWeekend: false,      // fenêtre contenant un férié en semaine → règle week-end ?
   lundiPentecoteFerie: true,     // journée de solidarité : férié ou travaillé selon la collectivité
-  alerteRetourHeures: 4,         // alerte si une intervention reste sans heure de retour au-delà de ce délai
+  alerteRetourHeures: 2,         // rappel (agent + encadrants) si une intervention reste ouverte sans retour ni confirmation, renouvelé
 });
 
 export const CAS = Object.freeze({
