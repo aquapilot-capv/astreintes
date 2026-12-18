@@ -95,3 +95,10 @@ tr.clic{cursor:pointer}tr.clic:hover{background:var(--rest)}
 .tete-fixe .ligne{margin-bottom:8px!important}
 tr[id^="sem-"]{scroll-margin-top:260px}
 @media(max-width:700px){.tete-fixe h1{font-size:22px}}
+
+/* Aide */
+details.aide{border-bottom:1px solid var(--line);padding:4px 0}
+details.aide:last-of-type{border-bottom:0}
+details.aide summary{cursor:pointer;font-weight:500;font-size:18px;padding:10px 0;min-height:44px}
+details.aide>div{padding:0 0 12px;max-width:80ch}
+#aide-simu{scroll-margin-top:calc(var(--barre-h,60px) + 12px)}

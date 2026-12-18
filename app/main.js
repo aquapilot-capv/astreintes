@@ -995,6 +995,80 @@ async function vueAdminPlanning(params) {
 }
 
 // ---------------------------------------------------------------- routeur
+// ---------------------------------------------------------------- vue : aide
+function vueAide() {
+  const r = role(), gere = r === 'admin' || r === 'encadrant';
+  const bloc = (titre, html, ouvert = false) => `<details class="aide"${ouvert ? ' open' : ''}><summary>${titre}</summary><div>${html}</div></details>`;
+  $('#vue').innerHTML = `<h1>Aide</h1>
+    <p class="mute" style="max-width:75ch">Cette application remplace le classeur Suivi_Astreintes : on y note les interventions d’astreinte, et elle calcule automatiquement les repos compensateurs dus, les heures payées (jour, nuit, dimanche et férié) et les bilans.</p>
+    <div class="onglets" style="margin:12px 0"><a href="#aide-guide" class="on">Guide d’utilisation</a><a href="#aide-simu">Simulateur de repos</a></div>
+
+    <section id="aide-guide" class="carte">
+    ${bloc('Le principe en 30 secondes', `<ul>
+      <li>Une <b>semaine d’astreinte</b> va du vendredi (prise d’astreinte) au vendredi suivant.</li>
+      <li>Pour chaque intervention, on note l’<b>heure de départ du domicile</b> et l’<b>heure de retour au domicile</b>.</li>
+      <li>L’application en déduit le <b>repos obligatoire</b> (11 h ou 35 h selon le cas) et l’<b>heure de reprise au plus tôt</b>.</li>
+      <li>En fin de semaine, l’encadrant <b>valide</b> : la semaine est alors figée pour la paie.</li></ul>`, true)}
+
+    ${bloc('Pendant mon astreinte : « Je pars en intervention » / « Je suis rentré(e) chez moi »', `<ol>
+      <li>Ouvrez <a href="#/">Aujourd’hui</a> au moment de partir et appuyez sur <b>Je pars en intervention</b>. Ajoutez un commentaire si besoin (site, motif).</li>
+      <li>De retour chez vous, appuyez sur <b>Je suis rentré(e) chez moi</b>. L’heure est notée automatiquement, vous pouvez la corriger.</li>
+      <li>Oublié sur le moment ? Ouvrez votre semaine dans <a href="#/mes">Mes astreintes</a> et utilisez <b>Ajouter une intervention</b> avec les bonnes heures.</li></ol>
+      <p>Une intervention sans heure de retour reste « en cours » : passé ${M.PARAMS_DEFAUT.alerteRetourHeures} h, l’encadrant voit une alerte pour vérifier que tout va bien.</p>
+      <p>La carte <b>Équipe d’astreinte cette semaine</b> indique qui est d’astreinte avec vous (elle bascule sur la nouvelle semaine le vendredi à minuit).</p>`)}
+
+    ${bloc('Lire le résultat d’une semaine', `<ul>
+      <li>La <b>frise</b> montre chaque nuit et le week-end : en gris les heures de poste, en couleur les interventions, en orange les repos dus.</li>
+      <li><b>Cas 1</b> : plus de 4 h d’intervention entre 22 h et 7 h dans la nuit → 11 h de repos.</li>
+      <li><b>Cas 2</b> : moins de 7 h de repos continu dans la nuit → 11 h de repos.</li>
+      <li><b>Cas 3</b> : deuxième nuit de la semaine avec un repos entre 7 h et 9 h → 11 h de repos.</li>
+      <li><b>Cas 4</b> : pas 24 h de repos continu sur le week-end → 35 h de repos.</li>
+      <li>Le repos se compte à partir de la fin de la dernière intervention. Les jours fériés sont pris en compte automatiquement.</li></ul>
+      <p class="mute">Pour tester une situation sans rien enregistrer, utilisez le <a href="#aide-simu">simulateur</a> plus bas.</p>`)}
+
+    ${bloc('Mes astreintes et mon bilan', `<ul>
+      <li><a href="#/mes">Mes astreintes</a> liste toutes vos semaines, avec le nombre d’interventions et de repos ; cliquez sur une semaine pour le détail.</li>
+      <li><a href="#/bilans">${r === 'agent' ? 'Mon bilan' : 'Bilans'}</a> totalise les heures (jour, nuit, dimanche/férié), les interventions et les repos sur l’année, avec graphiques et export CSV.</li></ul>`)}
+
+    ${gere ? bloc('Encadrants : planning, saisie et validation', `<ul>
+      <li><a href="#/planning">Planning</a> : choisissez l’unité puis l’agent de chaque poste, semaine par semaine. Le bouton <b>Semaine en cours</b> vous ramène à la semaine actuelle.</li>
+      <li>Vous ne voyez et ne modifiez que les unités que vous encadrez.</li>
+      <li>Dans une semaine, vous pouvez ajouter, corriger ou supprimer les interventions (site, type d’intervention, commentaire).</li>
+      <li><b>Interventions en cours</b> (page Aujourd’hui) : une intervention sans retour depuis plus de ${M.PARAMS_DEFAUT.alerteRetourHeures} h s’affiche en alerte. Appelez l’agent, puis <b>Noter le retour maintenant</b>.</li>
+      <li><b>Valider</b> une semaine la fige pour la paie (impossible tant qu’une intervention est en cours ou hors période d’astreinte). Dans le Planning, <b>Valider les semaines sans erreur</b> valide d’un coup toutes les semaines terminées.</li></ul>`) : ''}
+
+    ${r === 'admin' ? bloc('Administrateur', `<ul>
+      <li><b>Nouvel agent</b> : <a href="#/admin/personnes">Administration → Personnes</a>, créez la fiche avec son adresse <i>prenom.nom@paysvoironnais.com</i>, son unité, son niveau et son profil horaire. Puis dans Supabase : Authentication → Users → <i>Add user</i> avec la même adresse, un mot de passe provisoire et « Auto confirm ». Il changera son mot de passe via le bouton <b>Mot de passe</b>.</li>
+      <li><b>Planning de l’année suivante</b> : <a href="#/admin/planning">Importer / exporter un planning (CSV)</a>, au même format que l’onglet Listing_Astreintes.</li>
+      <li><b>Horaires et régimes</b> (classique / orange / rouge, pauses déjeuner), <b>Règles</b> (versionnées par date d’effet : une nouvelle règle ne modifie pas le passé), <b>Fériés</b> (ponts à ajouter), <b>Sites</b>, <b>Unités et postes</b>.</li>
+      <li>Ne jamais mettre la clé secrète (« service_role ») dans l’application : seule la clé publique y figure.</li></ul>`) : ''}
+
+    ${bloc('Installer l’application sur un téléphone', `<ul>
+      <li><b>Android (Chrome)</b> : menu ⋮ → <i>Ajouter à l’écran d’accueil</i>.</li>
+      <li><b>iPhone (Safari)</b> : bouton Partager → <i>Sur l’écran d’accueil</i>.</li>
+      <li>L’application s’ouvre alors comme une appli classique, sans passer par Citrix.</li></ul>`)}
+
+    ${bloc('Problèmes fréquents', `<ul>
+      <li><b>Mot de passe oublié</b> : demandez à un administrateur de vous en redonner un provisoire.</li>
+      <li><b>L’affichage ne change pas après une mise à jour</b> : rechargez la page (Ctrl+F5 sur ordinateur), ou fermez puis rouvrez l’application.</li>
+      <li><b>« Semaine validée, modification impossible »</b> : demandez à l’administrateur de la rouvrir.</li>
+      <li><b>Une intervention est refusée car elle en chevauche une autre</b> : deux interventions d’un même agent ne peuvent pas se superposer ; corrigez les heures.</li></ul>`)}
+    </section>
+
+    <section id="aide-simu" class="carte" style="margin-top:16px">
+      <div class="ligne" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Simulateur de repos</h2>
+        <a class="btn" href="demo/index.html" target="_blank" rel="noopener">Ouvrir en plein écran</a></div>
+      <p class="mute">Testez une semaine fictive : rien n’est enregistré. Les boutons d’exemple chargent les situations types.</p>
+      <iframe id="simu" src="demo/index.html" title="Simulateur de repos d’astreinte" style="width:100%;height:1400px;border:1px solid var(--line);border-radius:6px;background:var(--bg)"></iframe>
+    </section>`;
+  // Liens internes (#aide-…) : défilement sans changer de route
+  for (const a of document.querySelectorAll('a[href^="#aide-"]')) a.onclick = (e) => { e.preventDefault(); document.querySelector(a.getAttribute('href')).scrollIntoView({ behavior: 'smooth' }); };
+  // Hauteur du simulateur ajustée à son contenu
+  const f = $('#simu');
+  const ajuste = () => { try { f.style.height = (f.contentDocument.documentElement.scrollHeight + 4) + 'px'; } catch {} };
+  f.onload = () => { ajuste(); try { new ResizeObserver(ajuste).observe(f.contentDocument.body); } catch {} };
+}
+
 const ROUTES = [
   { re: /^#\/?$/, vue: vueAccueil, nav: 'Aujourd’hui', lien: '#/' },
   { re: /^#\/planning/, vue: vuePlanning, nav: 'Planning', lien: '#/planning', si: () => unitesGerables().length > 0 },
@@ -1009,6 +1083,7 @@ const ROUTES = [
   { re: /^#\/admin\/planning/, vue: vueAdminPlanning, si: estAdmin },
   { re: /^#\/admin\/postes/, vue: vueAdminPostes, si: estAdmin },
   { re: /^#\/admin/, vue: vueAdminPersonnes, nav: 'Administration', lien: '#/admin/personnes', si: estAdmin },
+  { re: /^#\/aide/, vue: vueAide, nav: 'Aide', lien: '#/aide' },
 ];
 const majHauteurBarre = () => document.documentElement.style.setProperty('--barre-h', ($('.barre')?.offsetHeight || 0) + 'px');
 addEventListener('resize', majHauteurBarre);
