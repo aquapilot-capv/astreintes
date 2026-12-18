@@ -1102,7 +1102,7 @@ function vueAide() {
       <li>Sur la page <a href="#/">Aujourd’hui</a>, appuyez sur <b>Activer les alertes</b> et acceptez les notifications.</li>
       <li>À faire sur chaque appareil (téléphone, PC). Sur <b>iPhone</b>, installez d’abord l’application sur l’écran d’accueil (rubrique suivante) et ouvrez-la depuis l’icône.</li>
       <li>Vous recevez ensuite un rappel si votre intervention reste ouverte ${M.PARAMS_DEFAUT.alerteRetourHeures} h sans retour ni confirmation ; les encadrants reçoivent l’alerte des agents de leurs unités.</li></ol>
-      <p class="mute">Pour arrêter : lien « désactiver » sur la page Aujourd’hui.</p>`)}
+      <p class="mute">Pour arrêter : lien « désactiver » sur la page Aujourd’hui. La déconnexion coupe aussi les alertes de l’appareil : après reconnexion, réactivez-les.</p>`)}
 
     ${bloc('Installer l’application sur un téléphone', `<ul>
       <li><b>Android (Chrome)</b> : menu ⋮ → <i>Ajouter à l’écran d’accueil</i>.</li>
@@ -1176,7 +1176,7 @@ async function demarrer() {
     await chargerTout();
     if (!E.moi) { await api.deconnexion(); return vueConnexion('Votre compte n’est pas enregistré ou a été désactivé. Contactez un administrateur.'); }
     $('#qui').innerHTML = `<span>${esc(nomP(E.moi.id))} · ${esc(ROLES[role()])}</span><a class="btn" href="#/mot-de-passe" style="min-height:36px;border-color:#555;background:transparent;color:inherit">Mot de passe</a><button id="deco">Déconnexion</button>`;
-    $('#deco').onclick = async () => { await api.deconnexion(); location.hash = ''; location.reload(); };
+    $('#deco').onclick = async () => { try { await desactiverAlertes(); } catch (e) { console.warn(e); } await api.deconnexion(); location.hash = ''; location.reload(); };
     if (pushPossible()) navigator.serviceWorker.register('sw.js').catch((e) => console.warn(e));
     window.onhashchange = router;
     router();
