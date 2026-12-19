@@ -443,9 +443,12 @@ function cascadeSites(siteId, domaines) {
   const majSite = (choisi) => {
     const liste = sites.filter((x) => x.domaine === dom.value && x.categorie === cat.value && (!sect.value || x.secteur === sect.value))
       .sort((x, y) => (x.secteur || '').localeCompare(y.secteur || '', 'fr') || x.nom.localeCompare(y.nom, 'fr'));
-    remplir(site, liste.map((x) => [x.id, sect.value || !x.secteur ? x.nom : `${x.secteur} · ${x.nom}`]), choisi, cat.value ? 'Choisir…' : '—');
+    const com = (x) => { const c = E.ref.communes.find((k) => k.id === x.commune_id)?.nom; return c ? ` (${c})` : ''; };
+    remplir(site, liste.map((x) => [x.id, (sect.value || !x.secteur ? x.nom : `${x.secteur} · ${x.nom}`) + com(x)]), choisi, cat.value ? 'Choisir…' : '—');
   };
   dom.onchange = () => majCat(null); cat.onchange = () => majSect(null); sect.onchange = () => majSite(null);
+  // l'ouvrage choisi renseigne sa commune
+  site.onchange = () => { const x = E.ref.sites.find((k) => k.id === Number(site.value)); if (x?.commune_id && $('#com')) $('#com').value = String(x.commune_id); };
   majCat(actuel?.categorie);
 }
 
@@ -900,16 +903,18 @@ async function vueAdminSites(params) {
         <label class="f">Secteur (facultatif)<input id="n-sect" list="l-sect" placeholder="${dom === 'EU' ? 'ex. Chartreuse' : ''}"></label>
         <label class="f">Nom<input id="n-nom" required></label><button class="pri">Ajouter</button></form></section>
     <section class="carte"><div class="ligne" style="justify-content:space-between"><h2 style="margin:0">${liste.length} ouvrage(s)</h2><label class="f" style="flex:0 0 260px">Rechercher<input id="q" value="${esc(q)}"></label></div>
-      <div class="scroll" style="margin-top:10px"><table><thead><tr><th>Domaine</th><th>Type d’ouvrage</th><th>Secteur</th><th>Nom</th><th>Actif</th></tr></thead><tbody>
+      <div class="scroll" style="margin-top:10px"><table><thead><tr><th>Domaine</th><th>Type d’ouvrage</th><th>Secteur</th><th>Nom</th><th>Commune</th><th>Actif</th></tr></thead><tbody>
       ${liste.map((x) => `<tr><td><select data-s="${x.id}" data-k="domaine" aria-label="domaine">${Object.entries(DOMAINES).map(([k, l]) => `<option value="${k}" ${x.domaine === k ? 'selected' : ''}>${l}</option>`).join('')}${x.domaine ? '' : '<option selected value="">—</option>'}</select></td>
         <td>${champ(x, 'categorie', 'l-cat')}</td><td>${champ(x, 'secteur', 'l-sect')}</td><td>${champ(x, 'nom')}</td>
+        <td><select data-s="${x.id}" data-k="commune_id" aria-label="commune"><option value="">—</option>${E.ref.communes.map((c) => `<option value="${c.id}" ${x.commune_id === c.id ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}</select></td>
         <td><input type="checkbox" data-s="${x.id}" data-k="actif" ${x.actif ? 'checked' : ''} aria-label="actif"></td></tr>`).join('')}
       </tbody></table></div>
       <p class="mute petit">Les listes de saisie se construisent à partir de ces champs : domaine → type d’ouvrage → secteur → ouvrage. Décochez « Actif » pour retirer un ouvrage des listes sans perdre l’historique.</p></section>`;
   const recharger = async () => { E.ref.sites = await api.liste('sites'); };
   $('#q').onchange = () => (location.hash = `#/admin/referentiels?t=sites&d=${dom}&q=${encodeURIComponent($('#q').value)}`);
   for (const el of document.querySelectorAll('[data-s]')) el.onchange = async () => {
-    const k = el.dataset.k; const v = el.type === 'checkbox' ? el.checked : el.value.trim() || null;
+    const k = el.dataset.k; let v = el.type === 'checkbox' ? el.checked : el.value.trim() || null;
+    if (k === 'commune_id') v = v ? Number(v) : null;
     if (k === 'nom' && !v) return toast('Le nom est obligatoire.', true);
     if (await tenter(() => api.maj('sites', { id: Number(el.dataset.s) }, { [k]: v }), 'Enregistré.')) await recharger();
   };
