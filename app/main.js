@@ -630,7 +630,9 @@ async function vueBilans(params) {
     </div>
     <section class="carte scroll" ${perso ? 'hidden' : ''}><h2>Par agent</h2><table class="stack"><thead><tr><th>Agent</th><th class="n">Interventions</th><th class="n">Jour</th><th class="n">Nuit</th><th class="n">Dim./férié</th><th class="n">Repos</th></tr></thead><tbody>
       ${[...parAgent.entries()].sort((a, b) => b[1].sorties - a[1].sorties).map(([p, v]) => `<tr><td>${esc(nomP(p))}</td><td class="n">${v.sorties}</td><td class="n">${fmtH(v.jour)}</td><td class="n">${fmtH(v.nuit)}</td><td class="n">${fmtH(v.dimFerie)}</td><td class="n">${v.repos}</td></tr>`).join('') || '<tr><td colspan="6" class="mute">Aucune semaine validée.</td></tr>'}
-    </tbody></table></section>`;
+    </tbody></table></section>
+    <div id="finances"></div>`;
+  bilanFinancier(annee).catch((e) => console.warn(e));
   const go = () => (location.hash = `#/bilans?a=${$('#an').value}&u=${$('#un').value}&n=${$('#niv').value}`);
   $('#niv').onchange = go;
   $('#an').onchange = go; $('#un').onchange = go;
@@ -642,6 +644,76 @@ async function vueBilans(params) {
     const blob = new Blob(['﻿' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const l = document.createElement('a'); l.href = URL.createObjectURL(blob); l.download = `astreintes_${annee}${uSel ? '_' + nomU(uSel) : ''}.csv`; l.click();
     setTimeout(() => URL.revokeObjectURL(l.href), 1000);
+  };
+}
+
+// ---------------------------------------------------------------- bilan financier personnel (estimation)
+// Les taux horaires restent sur l'appareil de l'agent (jamais envoyés à la base).
+const CLE_TAUX = () => `taux-horaires:${E.moi.id}`;
+const lireTaux = () => { try { return JSON.parse(localStorage.getItem(CLE_TAUX())) || {}; } catch { return {}; } };
+const ecrireTaux = (t) => { try { localStorage.setItem(CLE_TAUX(), JSON.stringify(t)); return true; } catch { return false; } };
+const euros = (x) => (Math.round(x * 100) / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+
+async function bilanFinancier(annee) {
+  const zone = $('#finances'); if (!zone) return;
+  // mes semaines de l'année (commencées), validées ou non
+  const mes = (await api.liste('astreintes', { eq: { personne_id: E.moi.id }, gte: { semaine_debut: `${annee - 1}-12-25` }, lte: { semaine_debut: `${annee}-12-31` } }))
+    .filter((a) => M.parseLocal(a.semaine_debut) <= new Date());
+  if (!mes.length) { zone.innerHTML = ''; return; }
+  const aCalculer = mes.filter((a) => a.statut !== 'validee' || !a.resultat);
+  const inters = aCalculer.length ? await api.liste('interventions', { in: { astreinte_id: aCalculer.map((a) => a.id) } }) : [];
+  const t = lireTaux();
+  const tx = { jour: Number(t.jour) || 0, nuit: Number(t.nuit) || 0, dimFerie: Number(t.dimFerie) || 0 };
+  const mois = MOIS.map((m) => ({ label: m, semaines: 0, feries: 0, astreinte: 0, jour: 0, nuit: 0, dimFerie: 0, nuitDim: 0, interventions: 0 }));
+  let nonValidees = 0;
+  for (const a of mes) {
+    const v = M.parseLocal(a.semaine_debut);
+    const regles = { ...M.PARAMS_DEFAUT, ...(reglesPour(a.semaine_debut)?.params || {}) };
+    // forfait : rattaché au mois du vendredi de prise
+    if (v.getFullYear() === annee) {
+      const m = mois[v.getMonth()];
+      // jours fériés couverts : du samedi au vendredi suivant inclus
+      let nf = 0; for (let k = 1; k <= 7; k++) if (E.ref.feries.has(M.ymd(M.ajouterJours(v, k)))) nf++;
+      m.semaines++; m.feries += nf; m.astreinte += regles.indemniteSemaine + nf * regles.indemniteFerie;
+    }
+    if (a.statut !== 'validee') nonValidees++;
+    const res = a.statut === 'validee' && a.resultat ? a.resultat : calculer(a, inters.filter((i) => i.astreinte_id === a.id));
+    for (const i of res.interventions || []) {
+      const d = new Date(i.debut); if (d.getFullYear() !== annee || !i.ventilation) continue;
+      const m = mois[d.getMonth()], vt = i.ventilation;
+      // heures de nuit tombant un dimanche / férié : majorations non cumulables, on retient la plus favorable
+      const hn = M.heuresNuit(new Date(i.debut), new Date(i.fin), regles);
+      const nuitDim = Math.max(0, Math.min(vt.dimFerie, hn - vt.nuit));
+      m.jour += vt.jour; m.nuit += vt.nuit; m.dimFerie += vt.dimFerie - nuitDim; m.nuitDim += nuitDim;
+      m.interventions += vt.jour * tx.jour + vt.nuit * tx.nuit + (vt.dimFerie - nuitDim) * tx.dimFerie + nuitDim * Math.max(tx.nuit, tx.dimFerie);
+    }
+  }
+  const tot = mois.reduce((s, m) => { for (const k of Object.keys(s)) s[k] += m[k]; return s; }, { semaines: 0, feries: 0, astreinte: 0, jour: 0, nuit: 0, dimFerie: 0, nuitDim: 0, interventions: 0 });
+  const sansTaux = !tx.jour && !tx.nuit && !tx.dimFerie;
+  const rAuj = { ...M.PARAMS_DEFAUT, ...(reglesPour(M.ymd(new Date()))?.params || {}) };
+  const max = Math.max(1, ...mois.map((m) => m.astreinte + m.interventions));
+  zone.innerHTML = `<section class="carte" id="bilan-financier"><h2>Mon bilan financier ${annee} <span class="mute petit">(estimation)</span></h2>
+    <p class="mute petit">Estimation indicative en euros bruts, calculée sur vos propres semaines d’astreinte${nonValidees ? ` (dont ${nonValidees} pas encore validée${nonValidees > 1 ? 's' : ''})` : ''}. Seul votre bulletin de paie fait foi.</p>
+    <div class="kpis">${[[euros(tot.astreinte + tot.interventions), 'total estimé'], [euros(tot.astreinte), `astreintes (${tot.semaines} sem.${tot.feries ? `, ${tot.feries} férié${tot.feries > 1 ? 's' : ''}` : ''})`], [sansTaux ? '—' : euros(tot.interventions), 'interventions']].map(([v, l]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>
+    <details ${sansTaux ? 'open' : ''} style="margin:10px 0"><summary><b>Mes taux horaires d’heures supplémentaires</b> ${sansTaux ? '<span style="color:var(--acc)">— à renseigner pour estimer les interventions</span>' : ''}</summary>
+      <p class="mute petit">Indiqués sur votre bulletin de paie (lignes IHTS). Ils restent <b>uniquement sur cet appareil</b> : personne d’autre ne les voit.</p>
+      <form id="ftaux" class="ligne">
+        <label class="f">Heure sup. de jour (avant 14 h/mois) €<input type="number" step="0.01" min="0" id="tx-jour" value="${t.jour ?? ''}" placeholder="ex. 17,68"></label>
+        <label class="f">Heure de nuit €<input type="number" step="0.01" min="0" id="tx-nuit" value="${t.nuit ?? ''}" placeholder="ex. 35,36"></label>
+        <label class="f">Heure dimanche / férié €<input type="number" step="0.01" min="0" id="tx-dim" value="${t.dimFerie ?? ''}" placeholder="ex. 29,46"></label>
+        <button class="pri">Enregistrer sur cet appareil</button></form></details>
+    <div class="scroll"><table class="stack"><thead><tr><th>Mois</th><th class="n">Semaines</th><th class="n">Fériés</th><th class="n">Astreinte</th><th class="n">H. jour</th><th class="n">H. nuit</th><th class="n">H. dim./férié</th><th class="n">Interventions</th><th class="n">Total</th><th style="width:30%"></th></tr></thead><tbody>
+      ${mois.map((m) => (m.semaines || m.jour + m.nuit + m.dimFerie + m.nuitDim) ? `<tr><td>${m.label}</td><td class="n">${m.semaines}</td><td class="n">${m.feries || ''}</td><td class="n">${euros(m.astreinte)}</td>
+        <td class="n">${fmtH(m.jour)}</td><td class="n">${fmtH(m.nuit + m.nuitDim)}</td><td class="n">${fmtH(m.dimFerie)}</td><td class="n">${sansTaux ? '—' : euros(m.interventions)}</td><td class="n"><b>${euros(m.astreinte + m.interventions)}</b></td>
+        <td><div style="display:flex;height:12px;border-radius:3px;overflow:hidden"><span style="width:${(m.astreinte / max) * 100}%;background:var(--c1)"></span><span style="width:${(m.interventions / max) * 100}%;background:var(--c2)"></span></div></td></tr>` : '').join('')}
+    </tbody></table></div>
+    <p class="mute petit">Barres : <span style="color:var(--c1)">■</span> indemnités d’astreinte · <span style="color:var(--c2)">■</span> interventions. Indemnité : ${euros(rAuj.indemniteSemaine)} par semaine + ${euros(rAuj.indemniteFerie)} par jour férié (montants en vigueur réglés par l’administrateur).
+      Les heures de nuit tombant un dimanche ou un férié sont comptées au taux le plus favorable (majorations non cumulables). Le taux au-delà de 14 h sup. par mois n’est pas appliqué.</p></section>`;
+  $('#ftaux').onsubmit = (e) => {
+    e.preventDefault();
+    const n = (id) => { const x = parseFloat(String($(id).value).replace(',', '.')); return Number.isFinite(x) && x > 0 ? x : null; };
+    if (ecrireTaux({ jour: n('#tx-jour'), nuit: n('#tx-nuit'), dimFerie: n('#tx-dim') })) { toast('Taux enregistrés sur cet appareil.'); bilanFinancier(annee); }
+    else toast('Impossible d’enregistrer sur cet appareil (navigation privée ?).', true);
   };
 }
 
@@ -766,7 +838,7 @@ const LIB_PARAMS = {
   nuitDebut: 'Début de la plage de nuit (heure)', nuitFin: 'Fin de la plage de nuit (heure)', seuilNuitHeures: 'Cas 1 : seuil d’heures de nuit cumulées',
   seuilNuitStrict: 'Cas 1 : strictement supérieur au seuil', reposMinHeures: 'Cas 2 : repos continu minimal (h)', reposReduitMaxHeures: 'Cas 3 : repos réduit si inférieur à (h)',
   nbReposReduitsDeclencheur: 'Cas 3 : déclenché à la N-ième occurrence', reposCompensateurHeures: 'Durée du repos cas 1 à 3 (h)', rhcHeures: 'Cas 4 : repos hebdomadaire continu exigé (h)',
-  reposHebdoHeures: 'Durée du repos cas 4 (h)', alerteRetourHeures: 'Rappel si ni retour ni confirmation après (h), renouvelé', alerteRepetitionMinutes: 'Répétition de l’alerte tant que personne ne la prend en charge (min)', alerteEscaladeMinutes: 'Escalade vers la direction sans prise en charge après (min)', ferieCommeWeekend: 'Férié en semaine traité comme un week-end', lundiPentecoteFerie: 'Lundi de Pentecôte férié',
+  reposHebdoHeures: 'Durée du repos cas 4 (h)', alerteRetourHeures: 'Rappel si ni retour ni confirmation après (h), renouvelé', indemniteSemaine: 'Indemnité d’astreinte par semaine (€ brut)', indemniteFerie: 'Supplément par jour férié dans la semaine (€ brut)', alerteRepetitionMinutes: 'Répétition de l’alerte tant que personne ne la prend en charge (min)', alerteEscaladeMinutes: 'Escalade vers la direction sans prise en charge après (min)', ferieCommeWeekend: 'Férié en semaine traité comme un week-end', lundiPentecoteFerie: 'Lundi de Pentecôte férié',
 };
 async function vueAdminRegles() {
   const v = E.ref.regles_versions[0];
@@ -775,7 +847,7 @@ async function vueAdminRegles() {
     <p class="mute">Une nouvelle version s’applique aux semaines qui commencent à partir de sa date d’effet. Les semaines déjà validées gardent leur calcul.</p>
     <div class="grille">${Object.entries(LIB_PARAMS).map(([k, l]) => typeof M.PARAMS_DEFAUT[k] === 'boolean'
       ? `<label class="c"><input type="checkbox" data-k="${k}" ${p[k] ? 'checked' : ''}>${esc(l)}</label>`
-      : `<label class="f">${esc(l)}<input type="number" step="0.25" min="0" data-k="${k}" value="${p[k]}"></label>`).join('')}</div>
+      : `<label class="f">${esc(l)}<input type="number" step="${k.startsWith('indemnite') ? '0.01' : '0.25'}" min="0" data-k="${k}" value="${p[k]}"></label>`).join('')}</div>
     <div class="ligne" style="margin-top:12px"><label class="f">Date d’effet<input type="date" id="de" required></label><label class="f" style="flex:3 1 300px">Commentaire<input id="com" placeholder="ex. note de service du …"></label><button class="pri">Créer la version</button></div></form>
     <section class="carte scroll"><h2>Historique</h2><table class="stack"><thead><tr><th>Date d’effet</th><th>Commentaire</th><th>Paramètres modifiés</th></tr></thead><tbody>
     ${E.ref.regles_versions.map((x, i) => { const prev = E.ref.regles_versions[i + 1]?.params || M.PARAMS_DEFAUT;
@@ -1093,7 +1165,8 @@ function vueAide() {
 
     ${bloc('Mes astreintes et mon bilan', `<ul>
       <li><a href="#/mes">Mes astreintes</a> liste toutes vos semaines, avec le nombre d’interventions et de repos ; cliquez sur une semaine pour le détail.</li>
-      <li><a href="#/bilans">${r === 'agent' ? 'Mon bilan' : 'Bilans'}</a> totalise les heures (jour, nuit, dimanche/férié), les interventions et les repos sur l’année, avec graphiques et export CSV.</li></ul>`)}
+      <li><a href="#/bilans">${r === 'agent' ? 'Mon bilan' : 'Bilans'}</a> totalise les heures (jour, nuit, dimanche/férié), les interventions et les repos sur l’année, avec graphiques et export CSV.</li>
+      <li><b>Mon bilan financier</b> (en bas du bilan) : estimation en euros bruts de vos indemnités d’astreinte et de vos interventions. Saisissez vos taux d’heures supplémentaires (bulletin de paie, lignes IHTS) : ils restent sur votre appareil uniquement.</li></ul>`)}
 
     ${gere ? bloc('Encadrants : planning, saisie et validation', `<ul>
       <li><a href="#/planning">Planning</a> : choisissez l’unité puis l’agent de chaque poste, semaine par semaine. Le bouton <b>Semaine en cours</b> vous ramène à la semaine actuelle.</li>
