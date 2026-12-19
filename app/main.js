@@ -15,7 +15,7 @@ const hm = (t) => (t || '').slice(0, 5);
 const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 const NIV = { encadrant: 'Encadrant d’astreinte', technique: 'Astreinte technique' };
 const NIV_COURT = { encadrant: 'encadrant', technique: 'technique' };
-const ROLES = { admin: 'Administrateur', encadrant: 'Encadrant', paie: 'Paie / RH', agent: 'Agent' };
+const ROLES = { admin: 'Administrateur', encadrant: 'Encadrant', paie: 'Direction / Paie / RH', agent: 'Agent' };
 
 function toast(msg, err = false) {
   const t = $('#toast'); t.textContent = msg; t.className = 'vis' + (err ? ' err' : '');
@@ -32,6 +32,7 @@ function vendrediDe(d) { const j = M.jour(d); return M.ajouterJours(j, -((j.getD
 const E = { session: null, moi: null, ref: {}, personnes: new Map(), affect: [] };
 const role = () => E.moi?.role;
 const estAdmin = () => role() === 'admin';
+const estDirection = () => !!E.moi?.recoit_escalade;
 const peutGerer = (uniteId) => estAdmin() || (role() === 'encadrant' && E.affect.some((a) => a.personne_id === E.moi.id && a.unite_id === uniteId && a.est_encadrant));
 const unitesGerables = () => E.ref.unites.filter((u) => peutGerer(u.id));
 const unitesVisibles = () => (['admin', 'paie'].includes(role()) ? E.ref.unites : unitesGerables());
@@ -210,7 +211,7 @@ async function vueAccueil() {
 
   // Interventions en cours des agents que je gère
   const aSurveiller = ouvertes.map((i) => ({ i, a: as.find((x) => x.id === i.astreinte_id) }))
-    .filter(({ a }) => a && a.personne_id !== E.moi.id && peutGerer(a.unite_id))
+    .filter(({ a }) => a && a.personne_id !== E.moi.id && (peutGerer(a.unite_id) || estDirection()))
     .sort((x, y) => new Date(x.i.depart) - new Date(y.i.depart));
   const blocSurv = aSurveiller.length ? `<section class="carte"><h2>Interventions en cours</h2>
     ${aSurveiller.map(({ i, a }) => { const h = dureeDepuis(i.depart), alerte = dureeDepuis(i.confirme_le || i.depart) >= seuil;
@@ -218,8 +219,11 @@ async function vueAccueil() {
         <b>${esc(nomP(a.personne_id))}</b> — ${esc(nomU(a.unite_id))} · depuis le ${esc(fmt(i.depart))} (${esc(fmtH(h))})
         ${i.confirme_le ? `<div class="mute petit">L’agent a confirmé être toujours en intervention à ${esc(fmtHeure(i.confirme_le))}</div>` : ''}
         ${alerte ? `<div style="color:var(--acc);font-weight:500">Ni retour ni confirmation depuis plus de ${seuil} h : appelez l’agent pour vous assurer que tout va bien, puis notez l’heure de retour.</div>` : ''}
+        ${i.prise_par ? `<div class="petit" style="font-weight:500">✔ Pris en charge par ${esc(i.prise_par === E.moi.id ? 'vous' : nomP(i.prise_par))} à ${esc(fmtHeure(i.prise_le))}</div>`
+          : i.escalade_le ? `<div class="petit" style="color:var(--acc);font-weight:500">⚠ Escaladé à la direction à ${esc(fmtHeure(i.escalade_le))}</div>` : ''}
         ${i.commentaire_agent ? `<div class="mute petit">${esc(i.commentaire_agent)}</div>` : ''}</div>
-        <div class="act"><button data-rentre="${i.id}">Noter le retour maintenant</button><a class="btn" href="#/semaine/${a.id}">Ouvrir</a></div></div>`; }).join('')}
+        <div class="act">${i.alerte_le && !i.prise_par ? `<button class="pri" data-prendre="${i.id}">Je m’en occupe</button>` : ''}
+          ${peutGerer(a.unite_id) ? `<button data-rentre="${i.id}">Noter le retour maintenant</button>` : ''}<a class="btn" href="#/semaine/${a.id}">Ouvrir</a></div></div>`; }).join('')}
     </section>` : '';
 
   // Équipe d'astreinte de la semaine (unités qui travaillent avec les miennes)
@@ -263,6 +267,11 @@ async function vueAccueil() {
     else b.disabled = false;
   };
   afficherAlertes();
+  for (const b of document.querySelectorAll('[data-prendre]')) b.onclick = async () => {
+    b.disabled = true;
+    if (await tenter(() => api.rpc('prendre_alerte', { i: b.dataset.prendre }), 'Alerte prise en charge : les répétitions s’arrêtent.')) vueAccueil();
+    else b.disabled = false;
+  };
   for (const b of document.querySelectorAll('[data-rentre]')) b.onclick = async () => {
     b.disabled = true;
     const com = $(`#com-${b.dataset.rentre}`)?.value.trim();
@@ -653,6 +662,7 @@ async function vueAdminPersonnes(params) {
     <div class="ligne" style="margin-top:10px"><label class="f">Rôle<select id="role">${Object.entries(ROLES).map(([k, l]) => `<option value="${k}" ${p.role === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f">Profil horaire<select id="profil"><option value="">—</option>${E.ref.profils_horaires.map((x) => `<option value="${x.id}" ${p.profil_id === x.id ? 'selected' : ''}>${esc(x.code + ' — ' + x.nom)}</option>`).join('')}</select></label>
       <label class="f">Prise de poste spécifique<input type="time" id="hd" value="${hm(p.prise_poste_specifique)}"></label><label class="f">Fin de poste spécifique<input type="time" id="hf" value="${hm(p.fin_poste_specifique)}"></label></div>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="escalade" ${p.recoit_escalade ? 'checked' : ''}> Reçoit les escalades d’alerte (encadrement de direction : alerté si personne ne prend une alerte en charge sous ${M.PARAMS_DEFAUT.alerteEscaladeMinutes} min)</label>
     <label class="f" style="margin-top:10px">Variantes du nom (séparées par des virgules)<input id="alias" value="${esc((p.alias || []).join(', '))}" placeholder="ex. Boubou, JPJB, Pat"></label>
     <p class="mute petit" style="margin-top:4px">Surnoms ou autres écritures utilisés dans les plannings : ils permettent de reconnaître la personne à l’import CSV. Si vous changez le prénom ou le nom, l’ancienne écriture est ajoutée ici automatiquement.</p>
     <h3 style="margin-top:14px">Unités</h3>
@@ -679,7 +689,7 @@ async function vueAdminPersonnes(params) {
     const hd = $('#hd').value, hf = $('#hf').value;
     if (!!hd !== !!hf) return toast('Renseignez les deux horaires spécifiques, ou aucun.', true);
     const ligne = { prenom: $('#prenom').value.trim(), nom: $('#nom').value.trim(), email: $('#email').value.trim().toLowerCase() || null, role: $('#role').value,
-      profil_id: Number($('#profil').value) || null, prise_poste_specifique: hd || null, fin_poste_specifique: hf || null, actif: $('#actif').checked };
+      profil_id: Number($('#profil').value) || null, prise_poste_specifique: hd || null, fin_poste_specifique: hf || null, actif: $('#actif').checked, recoit_escalade: $('#escalade').checked };
     // variantes du nom : saisies + ancienne écriture si le prénom ou le nom change
     const variantes = $('#alias').value.split(',').map((x) => x.trim()).filter(Boolean);
     if (p.id) {
@@ -756,7 +766,7 @@ const LIB_PARAMS = {
   nuitDebut: 'Début de la plage de nuit (heure)', nuitFin: 'Fin de la plage de nuit (heure)', seuilNuitHeures: 'Cas 1 : seuil d’heures de nuit cumulées',
   seuilNuitStrict: 'Cas 1 : strictement supérieur au seuil', reposMinHeures: 'Cas 2 : repos continu minimal (h)', reposReduitMaxHeures: 'Cas 3 : repos réduit si inférieur à (h)',
   nbReposReduitsDeclencheur: 'Cas 3 : déclenché à la N-ième occurrence', reposCompensateurHeures: 'Durée du repos cas 1 à 3 (h)', rhcHeures: 'Cas 4 : repos hebdomadaire continu exigé (h)',
-  reposHebdoHeures: 'Durée du repos cas 4 (h)', alerteRetourHeures: 'Rappel si ni retour ni confirmation après (h), renouvelé', ferieCommeWeekend: 'Férié en semaine traité comme un week-end', lundiPentecoteFerie: 'Lundi de Pentecôte férié',
+  reposHebdoHeures: 'Durée du repos cas 4 (h)', alerteRetourHeures: 'Rappel si ni retour ni confirmation après (h), renouvelé', alerteRepetitionMinutes: 'Répétition de l’alerte tant que personne ne la prend en charge (min)', alerteEscaladeMinutes: 'Escalade vers la direction sans prise en charge après (min)', ferieCommeWeekend: 'Férié en semaine traité comme un week-end', lundiPentecoteFerie: 'Lundi de Pentecôte férié',
 };
 async function vueAdminRegles() {
   const v = E.ref.regles_versions[0];
@@ -1089,7 +1099,7 @@ function vueAide() {
       <li><a href="#/planning">Planning</a> : choisissez l’unité puis l’agent de chaque poste, semaine par semaine. Le bouton <b>Semaine en cours</b> vous ramène à la semaine actuelle.</li>
       <li>Vous ne voyez et ne modifiez que les unités que vous encadrez.</li>
       <li>Dans une semaine, vous pouvez ajouter, corriger ou supprimer les interventions (site, type d’intervention, commentaire).</li>
-      <li><b>Interventions en cours</b> (page Aujourd’hui) : une intervention sans retour ni confirmation de l’agent depuis plus de ${M.PARAMS_DEFAUT.alerteRetourHeures} h s’affiche en alerte, et vous recevez une notification (renouvelée toutes les ${M.PARAMS_DEFAUT.alerteRetourHeures} h). Appelez l’agent, puis <b>Noter le retour maintenant</b>.</li>
+      <li><b>Interventions en cours</b> (page Aujourd’hui) : une intervention sans retour ni confirmation de l’agent depuis plus de ${M.PARAMS_DEFAUT.alerteRetourHeures} h s’affiche en alerte, et vous recevez une notification (renouvelée toutes les ${M.PARAMS_DEFAUT.alerteRetourHeures} h). Appuyez sur <b>Je m’en occupe</b> : les autres voient qui a pris l’alerte et les répétitions s’arrêtent. Sans prise en charge, l’alerte est répétée toutes les ${M.PARAMS_DEFAUT.alerteRepetitionMinutes} min, puis transmise à l’encadrement de direction au bout de ${M.PARAMS_DEFAUT.alerteEscaladeMinutes} min. Appelez l’agent, puis <b>Noter le retour maintenant</b>.</li>
       <li><b>Valider</b> une semaine la fige pour la paie (impossible tant qu’une intervention est en cours ou hors période d’astreinte). Dans le Planning, <b>Valider les semaines sans erreur</b> valide d’un coup toutes les semaines terminées.</li></ul>`) : ''}
 
     ${r === 'admin' ? bloc('Administrateur', `<ul>
@@ -1101,7 +1111,8 @@ function vueAide() {
     ${bloc('Recevoir les alertes sur mon téléphone', `<ol>
       <li>Sur la page <a href="#/">Aujourd’hui</a>, appuyez sur <b>Activer les alertes</b> et acceptez les notifications.</li>
       <li>À faire sur chaque appareil (téléphone, PC). Sur <b>iPhone</b>, installez d’abord l’application sur l’écran d’accueil (rubrique suivante) et ouvrez-la depuis l’icône.</li>
-      <li>Vous recevez ensuite un rappel si votre intervention reste ouverte ${M.PARAMS_DEFAUT.alerteRetourHeures} h sans retour ni confirmation ; les encadrants reçoivent l’alerte des agents de leurs unités.</li></ol>
+      <li>Vous recevez ensuite un rappel si votre intervention reste ouverte ${M.PARAMS_DEFAUT.alerteRetourHeures} h sans retour ni confirmation ; les encadrants reçoivent l’alerte des agents de leurs unités, répétée toutes les ${M.PARAMS_DEFAUT.alerteRepetitionMinutes} min tant que personne ne l’a prise en charge, puis la direction au bout de ${M.PARAMS_DEFAUT.alerteEscaladeMinutes} min.</li>
+      <li><b>La nuit</b> : dans les réglages Android → Applications → Chrome (ou l’application installée) → Notifications, choisissez un son fort et activez <i>Ignorer Ne pas déranger</i>.</li></ol>
       <p class="mute">Pour arrêter : lien « désactiver » sur la page Aujourd’hui. La déconnexion coupe aussi les alertes de l’appareil : après reconnexion, réactivez-les.</p>`)}
 
     ${bloc('Installer l’application sur un téléphone', `<ul>

@@ -1,8 +1,9 @@
 // Fonction Edge « rappels-interventions »
 // Appelée toutes les 5 min par pg_cron (en-tête x-cron-secret).
-// Envoie une notification push :
-//   - à l'agent dont l'intervention est ouverte depuis 2 h sans confirmation ;
-//   - aux encadrants de l'unité.
+// Envoie les notifications push :
+//   - rappel à 2 h sans retour ni confirmation (agent + encadrants de l'unité) ;
+//   - répétition toutes les 15 min tant que personne n'a pris l'alerte en charge ;
+//   - escalade à la direction (fiches « reçoit les escalades ») au bout de 30 min.
 // Génère les clés VAPID au premier appel (stockées dans config_push, illisibles par l'appli).
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 import webpush from 'npm:web-push@3.6.7';
@@ -37,7 +38,7 @@ Deno.serve(async (req) => {
   if (error) return json({ erreur: error.message }, 500);
   if (!dus?.length) return json({ rappels: 0 });
 
-  const ids = [...new Set(dus.flatMap((r: any) => [r.agent_id, ...(r.encadrants || [])]))];
+  const ids = [...new Set(dus.flatMap((r: any) => [r.agent_id, ...(r.encadrants || []), ...(r.direction || [])]))];
   const { data: abos } = await sb.from('push_abonnements').select('*').in('personne_id', ids);
   const parPersonne = new Map<string, any[]>();
   for (const a of abos || []) { if (!parPersonne.has(a.personne_id)) parPersonne.set(a.personne_id, []); parPersonne.get(a.personne_id)!.push(a); }
@@ -58,17 +59,20 @@ Deno.serve(async (req) => {
   for (const r of dus as any[]) {
     const enc = r.niveau === 'encadrant';
     const url = `${APPLI}#/`;
+    const depuis = r.alerte_le ? Math.round((Date.now() - new Date(r.alerte_le).getTime()) / 60000) : 0;
     await envoyer(r.agent_id, {
-      title: enc ? 'Gestion toujours en cours ?' : 'Toujours en intervention ?',
+      title: (r.type === 'rappel' ? '' : 'Rappel — ') + (enc ? 'Gestion toujours en cours ?' : 'Toujours en intervention ?'),
       body: `Départ à ${heure(r.depart)} (${duree(r.depart)}). Note ton retour, ou confirme que tu es toujours ${enc ? 'en gestion' : 'sur place'}.`,
       tag: `rappel-${r.intervention_id}`, url,
     });
-    for (const e of r.encadrants || []) {
-      await envoyer(e, {
-        title: `Intervention en cours — ${r.agent}`,
-        body: `${r.unite} · départ à ${heure(r.depart)} (${duree(r.depart)})${r.confirme_le ? `, dernière confirmation à ${heure(r.confirme_le)}` : ', aucune confirmation'}. Vérifie que tout va bien.`,
-        tag: `alerte-${r.intervention_id}`, url,
-      });
+    const info = `${r.unite} · départ à ${heure(r.depart)} (${duree(r.depart)})${r.confirme_le ? `, dernière confirmation à ${heure(r.confirme_le)}` : ', aucune confirmation'}.`;
+    const msg = r.type === 'rappel'
+      ? { title: `Intervention en cours — ${r.agent}`, body: `${info} Vérifie que tout va bien, puis « Je m'en occupe » dans l'appli.` }
+      : r.type === 'repetition'
+      ? { title: `🔁 Toujours sans nouvelles — ${r.agent}`, body: `${info} Alerte depuis ${depuis} min, personne ne l'a prise en charge : ouvre l'appli, « Je m'en occupe ».` }
+      : { title: `⚠️ Escalade — ${r.agent} sans nouvelles`, body: `${info} Aucun encadrant n'a pris l'alerte en charge depuis ${depuis} min. Ouvre l'appli, « Je m'en occupe ».` };
+    for (const e of new Set<string>([...(r.encadrants || []), ...(r.direction || [])])) {
+      await envoyer(e, { ...msg, tag: `alerte-${r.intervention_id}`, url });
     }
   }
   if (morts.length) await sb.from('push_abonnements').delete().in('id', morts);

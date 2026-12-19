@@ -34,6 +34,8 @@ export const PARAMS_DEFAUT = Object.freeze({
   ferieCommeWeekend: false,      // fenêtre contenant un férié en semaine → règle week-end ?
   lundiPentecoteFerie: true,     // journée de solidarité : férié ou travaillé selon la collectivité
   alerteRetourHeures: 2,         // rappel (agent + encadrants) si une intervention reste ouverte sans retour ni confirmation, renouvelé
+  alerteRepetitionMinutes: 15,   // répétition de l'alerte (agent + encadrants) tant que personne ne l'a prise en charge
+  alerteEscaladeMinutes: 30,     // escalade vers la direction sans prise en charge
 });
 
 export const CAS = Object.freeze({
