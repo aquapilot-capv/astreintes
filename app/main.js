@@ -583,7 +583,8 @@ async function vueBilans(params) {
   const nSel = params.get('n') || '';
   const us = unitesVisibles();
   let as = await api.liste('astreintes', { eq: { statut: 'validee' }, gte: { semaine_debut: `${annee - 1}-12-25` }, lte: { semaine_debut: `${annee}-12-31` } });
-  const perso = role() === 'agent';
+  const agent = role() === 'agent';
+  const perso = agent || params.get('vue') === 'moi';
   as = perso ? as.filter((a) => a.personne_id === E.moi.id)
     : as.filter((a) => (uSel ? a.unite_id === uSel : us.some((u) => u.id === a.unite_id)) && (!nSel || (a.niveau || 'technique') === nSel));
   const zero = () => ({ jour: 0, nuit: 0, dimFerie: 0, sorties: 0, repos: 0 });
@@ -615,6 +616,7 @@ async function vueBilans(params) {
   const types = [...parType.entries()].sort((a, b) => b[1] - a[1]);
   const pal = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', '#3d6fb6', '#7a5cc9', '#2e9e8f', '#b3872e'];
   $('#vue').innerHTML = `<h1>${perso ? 'Mon bilan' : 'Bilans'} ${annee}</h1>
+    ${agent ? '' : `<div class="onglets" style="margin-bottom:10px"><a href="#/bilans?a=${annee}&vue=moi" class="${perso ? 'on' : ''}">Mon bilan</a><a href="#/bilans?a=${annee}" class="${perso ? '' : 'on'}">Mes unités</a></div>`}
     <div class="ligne carte"><label class="f">Année<select id="an">${[annee + 1, annee, annee - 1, annee - 2].map((y) => `<option ${y === annee ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
       <span ${perso ? 'hidden' : 'style="display:contents"'}><label class="f">Niveau<select id="niv"><option value="">Tous niveaux</option>${Object.entries(NIV).map(([k, l]) => `<option value="${k}" ${k === nSel ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f">Unité<select id="un"><option value="0">Toutes mes unités</option>${us.map((u) => `<option value="${u.id}" ${u.id === uSel ? 'selected' : ''}>${esc(u.nom)}</option>`).join('')}</select></label>
@@ -632,8 +634,8 @@ async function vueBilans(params) {
       ${[...parAgent.entries()].sort((a, b) => b[1].sorties - a[1].sorties).map(([p, v]) => `<tr><td>${esc(nomP(p))}</td><td class="n">${v.sorties}</td><td class="n">${fmtH(v.jour)}</td><td class="n">${fmtH(v.nuit)}</td><td class="n">${fmtH(v.dimFerie)}</td><td class="n">${v.repos}</td></tr>`).join('') || '<tr><td colspan="6" class="mute">Aucune semaine validée.</td></tr>'}
     </tbody></table></section>
     <div id="finances"></div>`;
-  bilanFinancier(annee).catch((e) => console.warn(e));
-  const go = () => (location.hash = `#/bilans?a=${$('#an').value}&u=${$('#un').value}&n=${$('#niv').value}`);
+  if (perso) bilanFinancier(annee).catch((e) => console.warn(e));
+  const go = () => (location.hash = `#/bilans?a=${$('#an').value}&u=${$('#un').value}&n=${$('#niv').value}${perso && !agent ? '&vue=moi' : ''}`);
   $('#niv').onchange = go;
   $('#an').onchange = go; $('#un').onchange = go;
   $('#csv').onclick = () => {
