@@ -203,17 +203,21 @@ async function vueAccueil() {
   const blocMoi = miennes.map((a) => {
     const o = ouvertes.find((i) => i.astreinte_id === a.id);
     const enc = a.niveau === 'encadrant';
-    return o ? `<section class="carte" style="border:2px solid var(--acc)"><h2>${enc ? 'Gestion en cours' : 'Intervention en cours'}</h2>
+    const terrain = !enc || o?.sur_place === true;
+    return o ? `<section class="carte" style="border:2px solid var(--acc)"><h2>${terrain ? 'Intervention en cours' : 'Gestion en cours'}</h2>
         <div class="statut-repos repos">Partie le ${esc(fmt(o.depart))} · depuis ${esc(fmtH(dureeDepuis(o.depart)))}</div>
         ${o.confirme_le ? `<div class="mute petit">Toujours ${enc ? 'en gestion' : 'en intervention'} confirmé à ${esc(fmtHeure(o.confirme_le))}</div>` : ''}
         ${o.prochain_rappel && new Date(o.prochain_rappel) > now ? `<div class="mute petit">Prochain rappel vers ${esc(fmtHeure(o.prochain_rappel))} si vous n’avez pas noté votre retour.</div>` : ''}
         <label class="f">Commentaire (facultatif)<textarea id="com-${o.id}">${esc(o.commentaire_agent || '')}</textarea></label>
-        <p class="ligne" style="gap:8px"><button class="pri" data-rentre="${o.id}" style="font-size:18px;min-height:56px">${enc ? 'J’ai terminé' : 'Je suis rentré(e) chez moi'}</button>
+        <p class="ligne" style="gap:8px"><button class="pri" data-rentre="${o.id}" style="font-size:18px;min-height:56px">${terrain ? 'Je suis rentré(e) chez moi' : 'J’ai terminé'}</button>
           <button data-confirme="${o.id}" style="min-height:56px">${enc ? 'Toujours en gestion' : 'Toujours en intervention'} (+${seuil} h)</button></p></section>`
       : `<section class="carte" style="border-left:6px solid ${coulU(a.unite_id)}"><h2>${esc(libPoste(a))} — ${esc(nomU(a.unite_id))}</h2>
         <label class="f">Commentaire (facultatif)<input id="com-part-${a.id}" placeholder="ex. appel supervision, PR Volouise"></label>
-        <p><button class="pri" data-part="${a.id}" style="font-size:18px;min-height:56px">${enc ? 'Je commence une gestion d’intervention' : 'Je pars en intervention'}</button></p>
-        <p class="mute petit">${enc ? 'À utiliser quand la gestion à distance (téléphone, supervision, coordination) devient longue ou contraignante. L’heure de début est notée maintenant.' : 'L’heure de départ est notée maintenant. Vous noterez l’heure de retour en rentrant.'}</p></section>`;
+        ${enc ? `<p class="ligne" style="gap:8px"><button class="pri" data-part="${a.id}" data-terrain="1" style="font-size:18px;min-height:56px">Je pars sur le terrain</button>
+          <button data-part="${a.id}" data-terrain="0" style="font-size:18px;min-height:56px">Je gère à distance</button></p>
+        <p class="mute petit">Sur le terrain : réenclenchement, apport d’ATU ou de plans, ravitaillement de l’équipe… À distance : téléphone, supervision, coordination devenue longue ou contraignante. L’heure de début est notée maintenant.</p></section>`
+        : `<p><button class="pri" data-part="${a.id}" style="font-size:18px;min-height:56px">Je pars en intervention</button></p>
+        <p class="mute petit">L’heure de départ est notée maintenant. Vous noterez l’heure de retour en rentrant.</p></section>`}`;
   }).join('') + estimes.map((i) => `<section class="carte" style="border:2px solid var(--acc)"><h2>Votre retour a été noté par ${esc(nomP(i.retour_par))}</h2>
       <p>Intervention partie le ${esc(fmt(i.depart))} · retour estimé à <b>${esc(fmtHeure(i.retour))}</b>.</p>
       <p class="mute petit">Si vous êtes rentré(e) plus tard, notez votre heure réelle : c’est elle qui compte.</p>
@@ -271,7 +275,9 @@ async function vueAccueil() {
   for (const b of document.querySelectorAll('[data-part]')) b.onclick = async () => {
     b.disabled = true;
     const com = $(`#com-part-${b.dataset.part}`)?.value.trim() || null;
-    if (await tenter(() => api.inserer('interventions', { astreinte_id: b.dataset.part, depart: new Date().toISOString(), retour: null, commentaire_agent: com }), 'Départ enregistré. Bonne intervention.')) vueAccueil();
+    const ligne = { astreinte_id: b.dataset.part, depart: new Date().toISOString(), retour: null, commentaire_agent: com };
+    if (b.dataset.terrain !== undefined) ligne.sur_place = b.dataset.terrain === '1';
+    if (await tenter(() => api.inserer('interventions', ligne), ligne.sur_place === false ? 'Début de gestion enregistré.' : 'Départ enregistré. Bonne intervention.')) vueAccueil();
     else b.disabled = false;
   };
   for (const b of document.querySelectorAll('[data-confirme]')) b.onclick = async () => {
@@ -503,6 +509,7 @@ async function vueSemaine(id) {
       <div id="form"></div>
       ${inters.map((i, n) => `<div class="sortie"><div>
           <b>${n + 1}. ${esc(fmt(i.depart))} → ${i.retour ? esc(fmt(i.retour)) : '<span style="color:var(--acc)">en cours</span>'}</b> <span class="mute">(${esc(fmtH(((i.retour ? new Date(i.retour) : new Date()) - new Date(i.depart)) / 36e5))}${i.retour ? '' : ' à ce jour'})</span>
+          ${a.niveau === 'encadrant' && i.sur_place != null ? `<div class="petit"><b>${i.sur_place ? 'Sur le terrain' : 'À distance'}</b></div>` : ''}
           <div>${esc([nomType(i.type_id), nomSite(i), nomCommune(i.commune_id)].filter(Boolean).join(' · ') || 'Site et motif à compléter par l’encadrant')}</div>
           ${i.abonne ? `<div class="petit">Abonné : ${esc([i.abonne.nom, i.abonne.adresse, i.abonne.telephone, i.abonne.compteur && `compteur ${i.abonne.compteur}`, i.abonne.appels > 1 && `${i.abonne.appels} appels`, i.abonne.suite, i.abonne.report && 'report'].filter(Boolean).join(' · '))}</div>` : ''}
           ${i.motif ? `<div class="mute">${esc(i.motif)}</div>` : ''}
@@ -543,6 +550,9 @@ async function vueSemaine(id) {
           <label class="f">Ouvrage<select id="site"></select></label></div>
         <div class="ligne" style="margin-top:10px"><label class="f">Type d’intervention<select id="type"><option value=""></option>${typesG}</select></label></div>
         <label class="f" style="margin-top:10px">Motif / compte rendu<textarea id="motif">${esc(i?.motif || '')}</textarea></label>` : ''}
+      ${a.niveau === 'encadrant' ? `<label class="f" style="margin-top:10px">Mode<select id="surplace">
+        ${i && i.sur_place == null ? '<option value="">Non précisé</option>' : ''}<option value="1" ${i?.sur_place === true ? 'selected' : ''}>Sur le terrain (sortie)</option>
+        <option value="0" ${i ? (i.sur_place === false ? 'selected' : '') : 'selected'}>À distance (téléphone, supervision)</option></select></label>` : ''}
       <label class="c" style="margin-top:10px"><input type="checkbox" id="abo-on" ${aboVisible ? 'checked' : ''}> Intervention chez un abonné (fiche usager)</label>
       <fieldset id="abo" class="carte" style="margin-top:6px;background:var(--bg)" ${aboVisible ? '' : 'hidden'}><legend class="petit">Abonné</legend>
         <div class="ligne"><label class="f">Nom de l’abonné<input id="abo-nom" value="${esc(ab.nom || '')}" autocomplete="off"></label>
@@ -562,6 +572,7 @@ async function vueSemaine(id) {
       if (!gere || sienne) ligne.commentaire_agent = $('#comag').value.trim() || null;
       if (gere) Object.assign(ligne, { commune_id: Number($('#com').value) || null, site_id: Number($('#site').value) || null,
         site_libre: $('#libre').value.trim() || null, type_id: Number($('#type').value) || null, motif: $('#motif').value.trim() || null });
+      if ($('#surplace')) ligne.sur_place = $('#surplace').value === '' ? null : $('#surplace').value === '1';
       if (gere || sienne) {
         const v = (id) => $(id).value.trim() || null;
         const f = { nom: v('#abo-nom'), adresse: v('#abo-adr'), telephone: v('#abo-tel'), compteur: v('#abo-cpt'),
@@ -1270,7 +1281,10 @@ async function vueBilanAstreinte(params) {
       const quand = r ? `de ${hTxt(d)} à ${hTxt(r)}${M.jour(r).getTime() !== M.jour(d).getTime() ? ` le ${jourTxt(r)}` : ''} (${dureeTxt((r - d) / 3600000)})` : `depuis ${hTxt(d)} (toujours en cours)`;
       const lieu = [nomCommune(i.commune_id), nomSite(i)].filter(Boolean).join(', ');
       const quoi = nomType(i.type_id);
-      let ligne = enc ? `- ${qui} a assuré une gestion à distance ${quand}` : `- Intervention de ${qui} ${quand}`;
+      let ligne = !enc ? `- Intervention de ${qui} ${quand}`
+        : i.sur_place === true ? `- Intervention de ${qui} sur le terrain ${quand}`
+        : i.sur_place === false ? `- ${qui} a assuré une gestion à distance ${quand}`
+        : `- Intervention de ${qui} (encadrement) ${quand}`;
       if (detail) {
         const quoiLieu = [quoi && `« ${quoi} »`, lieu].filter(Boolean).join(', ');
         if (quoiLieu) ligne += ` — ${quoiLieu}`;
