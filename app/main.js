@@ -243,7 +243,8 @@ async function vueAccueil() {
   try { equipe = (await api.rpc('equipe_astreinte', { vendredi: semaines[1] })) || []; } catch (e) { console.warn(e); }
   const parUnite = new Map();
   for (const x of equipe) { if (!parUnite.has(x.unite_id)) parUnite.set(x.unite_id, []); parUnite.get(x.unite_id).push(x); }
-  const blocEquipe = equipe.length ? `<section class="carte"><h2>Équipe d’astreinte cette semaine</h2>
+  const blocEquipe = equipe.length ? `<section class="carte"><div class="ligne" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Équipe d’astreinte cette semaine</h2>
+    ${role() !== 'agent' ? `<a class="btn" href="#/bilan-astreinte?v=${M.ymd(v)}">✉ Rédiger le bilan d’astreinte</a>` : ''}</div>
     <div class="grille">${[...parUnite.entries()].map(([uid, gens]) => `<div style="border-left:6px solid ${gens[0].couleur};padding-left:12px">
       <h3>${esc(gens[0].unite)}</h3>
       ${gens.map((x) => `<div style="margin:4px 0"><b${x.est_moi ? ' style="color:var(--acc)"' : ''}>${esc(`${x.prenom} ${x.nom || ''}`.trim())}${x.est_moi ? ' (vous)' : ''}</b>
@@ -503,6 +504,7 @@ async function vueSemaine(id) {
       ${inters.map((i, n) => `<div class="sortie"><div>
           <b>${n + 1}. ${esc(fmt(i.depart))} → ${i.retour ? esc(fmt(i.retour)) : '<span style="color:var(--acc)">en cours</span>'}</b> <span class="mute">(${esc(fmtH(((i.retour ? new Date(i.retour) : new Date()) - new Date(i.depart)) / 36e5))}${i.retour ? '' : ' à ce jour'})</span>
           <div>${esc([nomType(i.type_id), nomSite(i), nomCommune(i.commune_id)].filter(Boolean).join(' · ') || 'Site et motif à compléter par l’encadrant')}</div>
+          ${i.abonne ? `<div class="petit">Abonné : ${esc([i.abonne.nom, i.abonne.adresse, i.abonne.telephone, i.abonne.compteur && `compteur ${i.abonne.compteur}`, i.abonne.appels > 1 && `${i.abonne.appels} appels`, i.abonne.suite, i.abonne.report && 'report'].filter(Boolean).join(' · '))}</div>` : ''}
           ${i.motif ? `<div class="mute">${esc(i.motif)}</div>` : ''}
           ${i.commentaire_agent ? `<div class="mute petit">Agent : ${esc(i.commentaire_agent)}</div>` : ''}</div>
         <div class="act">${peutSaisir && !i.retour ? `<button class="pri" data-ret="${i.id}">Noter le retour</button>` : ''}${peutSaisir ? `<button data-edit="${i.id}" aria-label="Modifier l’intervention ${n + 1}">Modifier</button>${gere || i.saisi_par === E.moi.id ? `<button class="dang" data-del="${i.id}" aria-label="Supprimer l’intervention ${n + 1}">✕</button>` : ''}` : ''}</div></div>`).join('') || '<p class="mute">Aucune intervention.</p>'}
@@ -522,6 +524,9 @@ async function vueSemaine(id) {
     const defDep = i ? isoLocal(i.depart) : isoLocal(depNeuf);
     const defRet = i?.retour ? isoLocal(i.retour) : i ? '' : isoLocal(plus1h(depNeuf));
     const ouverte = i && !i.retour;
+    const ab = i?.abonne || {};
+    const uniteAbo = E.ref.unites.find((u) => u.id === a.unite_id)?.code === 'ABONNE';
+    const aboVisible = !!i?.abonne || (!i && uniteAbo);
     const typesG = ['abonne', 'technique'].map((c) => `<optgroup label="${c === 'abonne' ? 'Abonnés' : 'Technique'}">${E.ref.types_intervention.filter((t) => t.categorie === c && t.actif).map((t) => `<option value="${t.id}" ${i?.type_id === t.id ? 'selected' : ''}>${esc(t.libelle)}</option>`).join('')}</optgroup>`).join('');
     $('#form').innerHTML = `<form id="fs" class="carte" style="background:var(--rest)">
       <h3>${i ? 'Modifier l’intervention' : 'Nouvelle intervention'}</h3>
@@ -538,6 +543,16 @@ async function vueSemaine(id) {
           <label class="f">Ouvrage<select id="site"></select></label></div>
         <div class="ligne" style="margin-top:10px"><label class="f">Type d’intervention<select id="type"><option value=""></option>${typesG}</select></label></div>
         <label class="f" style="margin-top:10px">Motif / compte rendu<textarea id="motif">${esc(i?.motif || '')}</textarea></label>` : ''}
+      <label class="c" style="margin-top:10px"><input type="checkbox" id="abo-on" ${aboVisible ? 'checked' : ''}> Intervention chez un abonné (fiche usager)</label>
+      <fieldset id="abo" class="carte" style="margin-top:6px;background:var(--bg)" ${aboVisible ? '' : 'hidden'}><legend class="petit">Abonné</legend>
+        <div class="ligne"><label class="f">Nom de l’abonné<input id="abo-nom" value="${esc(ab.nom || '')}" autocomplete="off"></label>
+          <label class="f">Téléphone<input id="abo-tel" type="tel" value="${esc(ab.telephone || '')}" autocomplete="off"></label>
+          <label class="f">N° de compteur<input id="abo-cpt" value="${esc(ab.compteur || '')}" autocomplete="off"></label></div>
+        <label class="f" style="margin-top:8px">Adresse<input id="abo-adr" value="${esc(ab.adresse || '')}" autocomplete="off" placeholder="n° et rue (la commune se choisit plus haut)"></label>
+        <div class="ligne" style="margin-top:8px"><label class="f" style="flex:0 0 150px">Nombre d’appels<input id="abo-app" type="number" min="1" value="${esc(ab.appels ?? '')}"></label>
+          <label class="f" style="flex:0 0 200px">Suite donnée<select id="abo-suite"><option value=""></option>${['Dépannage', 'Travaux'].map((x) => `<option ${ab.suite === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+          <label class="c" style="align-self:end"><input type="checkbox" id="abo-rep" ${ab.report ? 'checked' : ''}> Report (à reprendre en heures ouvrées)</label></div>
+        <p class="mute petit" style="margin:6px 0 0">Données personnelles : visibles seulement par l’agent, les encadrants de l’unité et la direction. Jamais reprises dans le bilan envoyé par mail.</p></fieldset>
       <label class="f" style="margin-top:10px">Commentaire de l’agent<textarea id="comag" ${gere && !sienne ? 'readonly' : ''}>${esc(i?.commentaire_agent || '')}</textarea></label>
       <p class="ligne"><button class="pri" type="submit">Enregistrer</button><button type="button" id="annul">Annuler</button></p></form>`;
     $('#annul').onclick = () => ($('#form').innerHTML = '');
@@ -547,12 +562,24 @@ async function vueSemaine(id) {
       if (!gere || sienne) ligne.commentaire_agent = $('#comag').value.trim() || null;
       if (gere) Object.assign(ligne, { commune_id: Number($('#com').value) || null, site_id: Number($('#site').value) || null,
         site_libre: $('#libre').value.trim() || null, type_id: Number($('#type').value) || null, motif: $('#motif').value.trim() || null });
+      if (gere || sienne) {
+        const v = (id) => $(id).value.trim() || null;
+        const f = { nom: v('#abo-nom'), adresse: v('#abo-adr'), telephone: v('#abo-tel'), compteur: v('#abo-cpt'),
+          appels: Number($('#abo-app').value) || null, suite: v('#abo-suite'), report: $('#abo-rep').checked || null };
+        const rempli = $('#abo-on').checked && Object.values(f).some((x) => x !== null);
+        ligne.abonne = rempli ? Object.fromEntries(Object.entries(f).filter(([, x]) => x !== null)) : null;
+      }
       const ok = i ? await tenter(() => api.maj('interventions', { id: i.id }, ligne), 'Intervention modifiée.')
         : await tenter(() => api.inserer('interventions', { ...ligne, astreinte_id: a.id }), 'Intervention ajoutée.');
       if (ok) vueSemaine(id);
     };
     if (gere) cascadeSites(i?.site_id, ({ AEP: ['AEP'], EU: ['EU'] })[E.ref.unites.find((u) => u.id === a.unite_id)?.code] || ['AEP', 'EU']);
     // le retour suit le départ (+1 h) tant qu'on ne l'a pas réglé à la main
+    $('#abo-on').onchange = () => { $('#abo').hidden = !$('#abo-on').checked; };
+    if ($('#type')) $('#type').addEventListener('change', () => {
+      const t = E.ref.types_intervention.find((x) => x.id === Number($('#type').value));
+      if (t?.categorie === 'abonne' && !$('#abo-on').checked) { $('#abo-on').checked = true; $('#abo').hidden = false; }
+    });
     let retTouche = !!i?.retour;
     $('#ret').oninput = () => { retTouche = true; };
     $('#dep').onchange = () => { if (!retTouche && $('#dep').value) $('#ret').value = isoLocal(plus1h($('#dep').value)); };
@@ -1168,6 +1195,125 @@ async function vueAdminPlanning(params) {
 }
 
 // ---------------------------------------------------------------- routeur
+// ---------------------------------------------------------------- vue : bilan d'astreinte à envoyer par mail
+const JOURS_L = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+const jourTxt = (d) => `${JOURS_L[d.getDay()]} ${d.getDate()} ${d.toLocaleDateString('fr-FR', { month: 'long' })}`;
+const hTxt = (d) => { const h = d.getHours(), m = d.getMinutes(); return m ? `${h} h ${String(m).padStart(2, '0')}` : `${h} h`; };
+const dureeTxt = (h) => { const m = Math.round(h * 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}` : ''}`; };
+const majuscule = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+
+function periodeTxt(du, au) {
+  const j1 = M.jour(du), j2 = M.jour(au.getHours() === 0 && au.getMinutes() === 0 ? new Date(au.getTime() - 1) : au);
+  const nbJ = Math.round((j2 - j1) / 86400000);
+  const mois = (d) => d.toLocaleDateString('fr-FR', { month: 'long' });
+  if (nbJ === 0) return `de la journée du ${jourTxt(du)}`;
+  if (nbJ === 1 && du.getHours() >= 12 && au.getHours() <= 12) return `de la nuit du ${JOURS_L[du.getDay()]} ${du.getDate()} au ${jourTxt(au)}`;
+  if (du.getDay() === 5 && nbJ <= 3 && [0, 1].includes(j2.getDay())) return `du week-end du ${du.getDate()}${mois(du) !== mois(j2) ? ` ${mois(du)}` : ''} au ${j2.getDate()} ${mois(j2)}`;
+  return `du ${jourTxt(du)} au ${jourTxt(j2)}`;
+}
+
+async function vueBilanAstreinte(params) {
+  if (role() === 'agent') return ($('#vue').innerHTML = '<p>Réservé aux encadrants.</p>');
+  const v = params.get('v') ? M.parseLocal(params.get('v')) : vendrediDe(new Date());
+  const as = await api.liste('astreintes', { eq: { semaine_debut: M.ymd(v) } });
+  const inters = as.length ? await api.liste('interventions', { in: { astreinte_id: as.map((a) => a.id) }, order: 'depart' }) : [];
+  // unités proposées : celles visibles ; cochées par défaut : celles que je gère (ou toutes pour la direction)
+  const unites = [...new Set(as.map((a) => a.unite_id))].sort((x, y) => nomU(x).localeCompare(nomU(y), 'fr'));
+  const parDefaut = (u) => (estAdmin() ? as.some((a) => a.unite_id === u && a.personne_id === E.moi.id) || E.affect.some((f) => f.personne_id === E.moi.id && f.unite_id === u && f.est_encadrant) : peutGerer(u) || estDirection());
+  const maintenant = new Date(); maintenant.setSeconds(0, 0);
+  const fin = new Date(Math.min(maintenant.getTime(), M.aHeure(M.ajouterJours(v, 7), 12).getTime()));
+  const raccourcis = [
+    ['Toute la semaine', M.aHeure(v, 12), fin],
+    ['Ce week-end', M.aHeure(v, 12), new Date(Math.min(fin.getTime(), M.aHeure(M.ajouterJours(v, 3), 8).getTime()))],
+    ['La nuit dernière', M.aHeure(M.ajouterJours(M.jour(maintenant), -1), 16), new Date(Math.min(maintenant.getTime(), M.aHeure(M.jour(maintenant), 8).getTime()))],
+  ];
+  $('#vue').innerHTML = `<h1>Bilan d’astreinte</h1>
+    <p class="mute">Semaine du ${esc(fmtL(v))} au ${esc(fmtL(M.ajouterJours(v, 7)))} · <a href="#/bilan-astreinte?v=${M.ymd(M.ajouterJours(v, -7))}">semaine précédente</a>${M.ajouterJours(v, 7) <= new Date() ? ` · <a href="#/bilan-astreinte?v=${M.ymd(M.ajouterJours(v, 7))}">semaine suivante</a>` : ''}</p>
+    <section class="carte">
+      <div class="ligne">${raccourcis.map(([l], k) => `<button type="button" data-r="${k}">${l}</button>`).join('')}</div>
+      <div class="ligne" style="margin-top:10px"><label class="f">Du<input type="datetime-local" id="du" value="${isoLocal(raccourcis[0][1])}"></label>
+        <label class="f">Au<input type="datetime-local" id="au" value="${isoLocal(raccourcis[0][2])}"></label></div>
+      <div class="ligne" style="margin-top:10px">${unites.map((u) => `<label class="c"><input type="checkbox" data-u="${u}" ${parDefaut(u) ? 'checked' : ''}> ${pastille(u)} ${esc(nomU(u))}</label>`).join('') || '<span class="mute">Aucune astreinte visible cette semaine.</span>'}</div>
+      <div class="ligne" style="margin-top:6px"><label class="c"><input type="checkbox" id="o-motif" checked> Détail (type, lieu, compte rendu)</label>
+        <label class="c"><input type="checkbox" id="o-repos" checked> Repos compensateurs</label></div></section>
+    <section class="carte"><label class="f">Destinataires<input id="dest" autocomplete="off"></label>
+      <label class="f" style="margin-top:8px">Objet<input id="objet"></label>
+      <label class="f" style="margin-top:8px">Message (modifiable avant envoi)<textarea id="texte" rows="18" style="font-family:inherit"></textarea></label>
+      <p class="ligne" style="gap:8px"><button class="pri" id="copier">Copier le message</button><button id="copier-dest">Copier les destinataires</button><a class="btn" id="mailto" href="#">Ouvrir dans ma messagerie</a></p>
+      <p class="petit" id="long" hidden style="color:var(--acc)">Message long : certaines messageries le coupent à l’ouverture. Si c’est le cas, utilisez « Copier le message » puis collez-le dans votre mail.</p>
+      <p class="mute petit">Les informations personnelles des abonnés (nom, adresse, téléphone) ne sont jamais reprises dans ce message.</p></section>`;
+
+  const nomType = (tid) => E.ref.types_intervention.find((t) => t.id === tid)?.libelle;
+  const nomSite = (i) => libSite(E.ref.sites.find((x) => x.id === i.site_id)) || i.site_libre;
+  const nomCommune = (cid) => E.ref.communes.find((c) => c.id === cid)?.nom;
+  const generer = () => {
+    const du = new Date($('#du').value), au = new Date($('#au').value);
+    const us = [...document.querySelectorAll('[data-u]')].filter((x) => x.checked).map((x) => Number(x.dataset.u));
+    const asSel = as.filter((a) => us.includes(a.unite_id));
+    const prenoms = new Map();
+    for (const a of asSel) { const p = E.personnes.get(a.personne_id); if (p) prenoms.set(a.personne_id, p); }
+    const nomCourt = (id) => { const p = prenoms.get(id) || E.personnes.get(id); if (!p) return '—';
+      const homonyme = [...prenoms.values()].some((q) => q.id !== p.id && q.prenom === p.prenom);
+      return homonyme && p.nom ? `${p.prenom} ${p.nom.charAt(0)}.` : p.prenom; };
+    const liste = inters.filter((i) => asSel.some((a) => a.id === i.astreinte_id) && new Date(i.depart) < au && (!i.retour || new Date(i.retour) > du))
+      .sort((x, y) => new Date(x.depart) - new Date(y.depart));
+    const detail = $('#o-motif').checked;
+    let t = `Bonjour,\n\nVoici le bilan de l’astreinte ${periodeTxt(du, au)}${us.length ? ` (${us.map(nomU).join(', ')})` : ''}.\n`;
+    if (!liste.length) t += `\nAucune intervention à signaler.\n`;
+    let jourCourant = '';
+    let total = 0, nuit = 0;
+    for (const i of liste) {
+      const a = as.find((x) => x.id === i.astreinte_id); const d = new Date(i.depart), r = i.retour ? new Date(i.retour) : null;
+      const j = majuscule(jourTxt(d));
+      if (j !== jourCourant) { t += `\n${j}\n`; jourCourant = j; }
+      const qui = nomCourt(a.personne_id), enc = a.niveau === 'encadrant';
+      const quand = r ? `de ${hTxt(d)} à ${hTxt(r)}${M.jour(r).getTime() !== M.jour(d).getTime() ? ` le ${jourTxt(r)}` : ''} (${dureeTxt((r - d) / 3600000)})` : `depuis ${hTxt(d)} (toujours en cours)`;
+      const lieu = [nomCommune(i.commune_id), nomSite(i)].filter(Boolean).join(', ');
+      const quoi = nomType(i.type_id);
+      let ligne = enc ? `- ${qui} a assuré une gestion à distance ${quand}` : `- Intervention de ${qui} ${quand}`;
+      if (detail) {
+        const quoiLieu = [quoi && `« ${quoi} »`, lieu].filter(Boolean).join(', ');
+        if (quoiLieu) ligne += ` — ${quoiLieu}`;
+        if (i.motif) ligne += ` : ${i.motif.replace(/\s+/g, ' ').trim()}`;
+        if (i.abonne?.suite || i.abonne?.report) ligne += ` (${[i.abonne.suite, i.abonne.report && 'report en heures ouvrées'].filter(Boolean).join(', ')})`;
+      }
+      t += ligne.replace(/\s*\.?$/, '.') + '\n';
+      if (r) { total += (r - d) / 3600000; nuit += M.heuresNuit(d, r, M.PARAMS_DEFAUT); }
+    }
+    if (liste.length) t += `\nAu total : ${liste.length} intervention${liste.length > 1 ? 's' : ''}, ${dureeTxt(total)}${nuit > 0.01 ? ` dont ${dureeTxt(nuit)} de nuit` : ''}.\n`;
+    if ($('#o-repos').checked) {
+      const repos = [];
+      for (const a of asSel) {
+        const res = calculer(a, inters.filter((i) => i.astreinte_id === a.id));
+        for (const f of res.fenetres || []) if (f.cas && f.debut < au && f.fin > du) repos.push(`- ${nomCourt(a.personne_id)} : ${f.dureeRepos} h de repos (${f.cas.libelle.split(' — ')[0].toLowerCase()}), reprise au plus tôt ${jourTxt(f.reprise)} à ${hTxt(f.reprise)}.`);
+      }
+      if (repos.length) t += `\nRepos compensateurs :\n${repos.join('\n')}\n`;
+    }
+    t += `\nBonne journée,\n${E.moi.prenom} ${E.moi.nom || ''}`.trimEnd() + '\n';
+    $('#texte').value = t;
+    $('#objet').value = `Bilan d’astreinte ${periodeTxt(du, au)}`.replace('Bilan d’astreinte de la', 'Bilan d’astreinte — la').replace('Bilan d’astreinte du', 'Bilan d’astreinte —').replace('Bilan d’astreinte de', 'Bilan d’astreinte —');
+    // destinataires : encadrants des unités cochées + direction, sauf moi
+    const ids = new Set([
+      ...E.affect.filter((f) => us.includes(f.unite_id) && f.est_encadrant).map((f) => f.personne_id),
+      ...[...E.personnes.values()].filter((p) => p.recoit_escalade).map((p) => p.id)]);
+    ids.delete(E.moi.id);
+    $('#dest').value = [...ids].map((id) => E.personnes.get(id)).filter((p) => p?.actif && p.email).map((p) => p.email).sort().join('; ');
+    majMailto();
+  };
+  const majMailto = () => {
+    const to = $('#dest').value.split(/[;,\s]+/).filter(Boolean).join(',');
+    $('#mailto').href = `mailto:${to}?subject=${encodeURIComponent($('#objet').value)}&body=${encodeURIComponent($('#texte').value)}`;
+    $('#long').hidden = $('#mailto').href.length < 1800;
+  };
+  const copier = async (txt, msg) => { try { await navigator.clipboard.writeText(txt); toast(msg); } catch { toast('Copie impossible : sélectionnez le texte et faites Ctrl+C.', true); } };
+  for (const b of document.querySelectorAll('[data-r]')) b.onclick = () => { const [, d, f] = raccourcis[Number(b.dataset.r)]; $('#du').value = isoLocal(d); $('#au').value = isoLocal(f); generer(); };
+  for (const el of document.querySelectorAll('#du, #au, [data-u], #o-motif, #o-repos')) el.onchange = generer;
+  for (const el of document.querySelectorAll('#dest, #objet, #texte')) el.oninput = majMailto;
+  $('#copier').onclick = () => copier($('#texte').value, 'Message copié : collez-le dans votre mail.');
+  $('#copier-dest').onclick = () => copier($('#dest').value, 'Destinataires copiés.');
+  generer();
+}
+
 // ---------------------------------------------------------------- vue : aide
 function vueAide() {
   const r = role(), gere = r === 'admin' || r === 'encadrant';
@@ -1207,7 +1353,8 @@ function vueAide() {
     ${gere ? bloc('Encadrants : planning, saisie et validation', `<ul>
       <li><a href="#/planning">Planning</a> : choisissez l’unité puis l’agent de chaque poste, semaine par semaine. Le bouton <b>Semaine en cours</b> vous ramène à la semaine actuelle.</li>
       <li>Vous ne voyez et ne modifiez que les unités que vous encadrez.</li>
-      <li>Dans une semaine, vous pouvez ajouter, corriger ou supprimer les interventions (site, type d’intervention, commentaire).</li>
+      <li>Dans une semaine, vous pouvez ajouter, corriger ou supprimer les interventions (site, type d’intervention, commentaire). Pour un appel d’abonné, cochez <b>Intervention chez un abonné</b> : nom, adresse, téléphone, n° de compteur, nombre d’appels, suite (dépannage / travaux) et report.</li>
+      <li><b>Bilan d’astreinte par mail</b> : bouton <b>✉ Rédiger le bilan d’astreinte</b> sur la page Aujourd’hui. Choisissez la période (semaine, week-end, nuit dernière) et les unités : le message est rédigé automatiquement (interventions jour par jour, total, repos compensateurs), modifiable, avec les destinataires (encadrants et direction). Copiez-le dans votre mail ou ouvrez directement votre messagerie. Les données personnelles des abonnés n’y figurent jamais.</li>
       <li><b>Interventions en cours</b> (page Aujourd’hui) : une intervention sans retour ni confirmation de l’agent depuis plus de ${M.PARAMS_DEFAUT.alerteRetourHeures} h s’affiche en alerte, et vous recevez une notification (renouvelée toutes les ${M.PARAMS_DEFAUT.alerteRetourHeures} h). Appuyez sur <b>Je m’en occupe</b> : les autres voient qui a pris l’alerte et les répétitions s’arrêtent. Sans prise en charge, l’alerte est répétée toutes les ${M.PARAMS_DEFAUT.alerteRepetitionMinutes} min, puis transmise à l’encadrement de direction au bout de ${M.PARAMS_DEFAUT.alerteEscaladeMinutes} min. Appelez l’agent, puis <b>Noter le retour maintenant</b>.</li>
       <li><b>Valider</b> une semaine la fige pour la paie (impossible tant qu’une intervention est en cours ou hors période d’astreinte). Dans le Planning, <b>Valider les semaines sans erreur</b> valide d’un coup toutes les semaines terminées.</li></ul>`) : ''}
 
@@ -1265,6 +1412,7 @@ const ROUTES = [
   { re: /^#\/admin\/postes/, vue: vueAdminPostes, si: estAdmin },
   { re: /^#\/admin/, vue: vueAdminPersonnes, nav: 'Administration', lien: '#/admin/personnes', si: estAdmin },
   { re: /^#\/aide/, vue: vueAide, nav: 'Aide', lien: '#/aide' },
+  { re: /^#\/bilan-astreinte/, vue: vueBilanAstreinte },
 ];
 const majHauteurBarre = () => document.documentElement.style.setProperty('--barre-h', ($('.barre')?.offsetHeight || 0) + 'px');
 addEventListener('resize', majHauteurBarre);
