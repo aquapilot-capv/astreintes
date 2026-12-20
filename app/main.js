@@ -189,6 +189,13 @@ async function vueAccueil() {
   const inters = as.length ? await api.liste('interventions', { in: { astreinte_id: as.map((a) => a.id) } }) : [];
   const seuil = reglesPour(semaines[1])?.params?.alerteRetourHeures ?? M.PARAMS_DEFAUT.alerteRetourHeures;
   const ouvertes = inters.filter((i) => !i.retour);
+  const CLE_VU = 'retours-confirmes';
+  const vus = (() => { try { return JSON.parse(localStorage.getItem(CLE_VU)) || []; } catch { return []; } })();
+  const estimes = inters.filter((i) => {
+    const a = as.find((x) => x.id === i.astreinte_id);
+    return a && a.personne_id === E.moi.id && a.statut !== 'validee' && i.retour && i.retour_par && i.retour_par !== E.moi.id
+      && Date.now() - new Date(i.retour).getTime() < 12 * 3600000 && !vus.includes(i.id);
+  });
 
   // Mon astreinte en cours : départ / retour en un geste
   const miennes = as.filter((a) => a.personne_id === E.moi.id && a.statut !== 'validee'
@@ -207,7 +214,12 @@ async function vueAccueil() {
         <label class="f">Commentaire (facultatif)<input id="com-part-${a.id}" placeholder="ex. appel supervision, PR Volouise"></label>
         <p><button class="pri" data-part="${a.id}" style="font-size:18px;min-height:56px">${enc ? 'Je commence une gestion d’intervention' : 'Je pars en intervention'}</button></p>
         <p class="mute petit">${enc ? 'À utiliser quand la gestion à distance (téléphone, supervision, coordination) devient longue ou contraignante. L’heure de début est notée maintenant.' : 'L’heure de départ est notée maintenant. Vous noterez l’heure de retour en rentrant.'}</p></section>`;
-  }).join('');
+  }).join('') + estimes.map((i) => `<section class="carte" style="border:2px solid var(--acc)"><h2>Votre retour a été noté par ${esc(nomP(i.retour_par))}</h2>
+      <p>Intervention partie le ${esc(fmt(i.depart))} · retour estimé à <b>${esc(fmtHeure(i.retour))}</b>.</p>
+      <p class="mute petit">Si vous êtes rentré(e) plus tard, notez votre heure réelle : c’est elle qui compte.</p>
+      <p class="ligne" style="gap:8px"><button class="pri" data-reel="${i.id}" style="min-height:56px">Je suis rentré(e) maintenant</button>
+        <a class="btn" href="#/semaine/${i.astreinte_id}" style="min-height:56px">Corriger l’heure</a>
+        <button data-ok="${i.id}" style="min-height:56px">L’heure est juste</button></p></section>`).join('');
 
   // Interventions en cours des agents que je gère
   const aSurveiller = ouvertes.map((i) => ({ i, a: as.find((x) => x.id === i.astreinte_id) }))
@@ -267,6 +279,15 @@ async function vueAccueil() {
     else b.disabled = false;
   };
   afficherAlertes();
+  for (const b of document.querySelectorAll('[data-reel]')) b.onclick = async () => {
+    b.disabled = true;
+    if (await tenter(() => api.maj('interventions', { id: b.dataset.reel }, { retour: new Date().toISOString() }), 'Heure de retour enregistrée.')) vueAccueil();
+    else b.disabled = false;
+  };
+  for (const b of document.querySelectorAll('[data-ok]')) b.onclick = () => {
+    try { localStorage.setItem(CLE_VU, JSON.stringify([...vus, b.dataset.ok].slice(-50))); } catch {}
+    vueAccueil();
+  };
   for (const b of document.querySelectorAll('[data-prendre]')) b.onclick = async () => {
     b.disabled = true;
     if (await tenter(() => api.rpc('prendre_alerte', { i: b.dataset.prendre }), 'Alerte prise en charge : les répétitions s’arrêtent.')) vueAccueil();
@@ -495,14 +516,18 @@ async function vueSemaine(id) {
     ${inters.some((i) => !i.retour) && gere ? '<p class="mute petit">Une intervention est en cours : notez l’heure de retour avant de valider.</p>' : ''}`;
 
   const formulaire = (i = null) => {
-    const defDep = i ? isoLocal(i.depart) : isoLocal(M.aHeure(M.ajouterJours(M.parseLocal(a.semaine_debut), 3), 22));
-    const defRet = i?.retour ? isoLocal(i.retour) : i ? '' : isoLocal(M.aHeure(M.ajouterJours(M.parseLocal(a.semaine_debut), 4), 0));
+    const v0 = M.parseLocal(a.semaine_debut), maintenant = new Date(); maintenant.setSeconds(0, 0);
+    const depNeuf = maintenant >= v0 && maintenant < M.ajouterJours(v0, 7) ? maintenant : M.aHeure(M.ajouterJours(v0, 3), 22);
+    const plus1h = (d) => new Date(new Date(d).getTime() + 3600000);
+    const defDep = i ? isoLocal(i.depart) : isoLocal(depNeuf);
+    const defRet = i?.retour ? isoLocal(i.retour) : i ? '' : isoLocal(plus1h(depNeuf));
     const ouverte = i && !i.retour;
     const typesG = ['abonne', 'technique'].map((c) => `<optgroup label="${c === 'abonne' ? 'Abonnés' : 'Technique'}">${E.ref.types_intervention.filter((t) => t.categorie === c && t.actif).map((t) => `<option value="${t.id}" ${i?.type_id === t.id ? 'selected' : ''}>${esc(t.libelle)}</option>`).join('')}</optgroup>`).join('');
     $('#form').innerHTML = `<form id="fs" class="carte" style="background:var(--rest)">
       <h3>${i ? 'Modifier l’intervention' : 'Nouvelle intervention'}</h3>
       <div class="ligne"><label class="f">Départ du domicile<input type="datetime-local" id="dep" value="${defDep}" required></label>
       <label class="f">Retour au domicile<input type="datetime-local" id="ret" value="${defRet}" ${ouverte ? 'disabled' : 'required'}></label></div>
+      ${i?.retour && i.retour_par && i.retour_par === a.personne_id && !sienne ? `<p class="mute petit" style="margin:6px 0 0">Heure de retour saisie par l’agent lui-même.</p>` : ''}
       <label class="c" style="margin-top:8px"><input type="checkbox" id="encours" ${ouverte ? 'checked' : ''}> Retour pas encore connu (intervention en cours)</label>
       ${gere ? `<div class="ligne" style="margin-top:10px"><label class="f">Commune<select id="com"><option value=""></option>${E.ref.communes.map((c) => `<option value="${c.id}" ${i?.commune_id === c.id ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}</select></label>
         <label class="f">Autre lieu (champ libre)<input id="libre" value="${esc(i?.site_libre || '')}" placeholder="adresse, abonné, multi-sites…"></label></div>
@@ -527,6 +552,10 @@ async function vueSemaine(id) {
       if (ok) vueSemaine(id);
     };
     if (gere) cascadeSites(i?.site_id, ({ AEP: ['AEP'], EU: ['EU'] })[E.ref.unites.find((u) => u.id === a.unite_id)?.code] || ['AEP', 'EU']);
+    // le retour suit le départ (+1 h) tant qu'on ne l'a pas réglé à la main
+    let retTouche = !!i?.retour;
+    $('#ret').oninput = () => { retTouche = true; };
+    $('#dep').onchange = () => { if (!retTouche && $('#dep').value) $('#ret').value = isoLocal(plus1h($('#dep').value)); };
     $('#encours').onchange = () => { $('#ret').disabled = $('#encours').checked; $('#ret').required = !$('#encours').checked; if (!$('#encours').checked && !$('#ret').value) $('#ret').value = isoLocal(new Date()); };
     $('#dep').focus();
   };
