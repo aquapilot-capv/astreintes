@@ -11,7 +11,6 @@ import webpush from 'npm:web-push@3.6.7';
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
 });
-const APPLI = 'https://aquapilot-capv.github.io/astreintes/';
 const heure = (d: string) => new Date(d).toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' });
 const duree = (d: string) => { const m = Math.round((Date.now() - new Date(d).getTime()) / 60000); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
@@ -58,7 +57,7 @@ Deno.serve(async (req) => {
 
   for (const r of dus as any[]) {
     const enc = r.niveau === 'encadrant';
-    const url = `${APPLI}#/`;
+    const url = './#/';   // relatif : le service worker le résout sur l'adresse où l'appli est installée
     const depuis = r.alerte_le ? Math.round((Date.now() - new Date(r.alerte_le).getTime()) / 60000) : 0;
     await envoyer(r.agent_id, {
       title: (r.type === 'rappel' ? '' : 'Rappel — ') + (enc ? 'Gestion toujours en cours ?' : 'Toujours en intervention ?'),

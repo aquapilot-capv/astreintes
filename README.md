@@ -92,7 +92,7 @@ L'accueil affiche les personnes d'astreinte de la semaine dans les unités qui t
 4. Se déclarer admin : `update personnes set role = 'admin', email = 'prenom.nom@paysvoironnais.com' where …;`
 5. Authentication : activer la connexion par lien magique (email), garder les inscriptions ouvertes (le déclencheur refuse toute adresse non enregistrée), renseigner l'URL du site.
 
-**Dépôt public** : GitHub Pages gratuit impose un dépôt public. Le `.gitignore` exclut `*.local.sql` et `.env*`. La clé « anon » de Supabase peut être publique : ce sont les règles RLS qui protègent les données. La clé « service_role » ne doit **jamais** apparaître dans le code.
+**Dépôt privé, hébergement Cloudflare Pages** : le dépôt GitHub est privé ; Cloudflare Pages (gratuit) le publie à chaque `git push` sur `main`. Le `.gitignore` exclut `*.local.sql` et `.env*`. La clé « anon » de Supabase peut être publique : ce sont les règles RLS qui protègent les données. La clé « service_role » ne doit **jamais** apparaître dans le code.
 
 **Données reprises de la V4** : 4 unités, 3 régimes (prise d'astreinte du vendredi à 15h01 / 14h11 / 13h41), 4 profils × 3 régimes, périodes de régime 2026, 31 communes, 83 sites, 39 types d'intervention, 50 agents. Corrections faites au passage : chevauchement des périodes de régime au 28/08/2026 ; fériés 2026 faux dans la V4 (lundi de Pâques, Ascension, Pentecôte).
 
@@ -125,11 +125,11 @@ Fichiers :
 ### Réglages Supabase pour la connexion par code (nécessite un SMTP)
 1. **Authentication → Emails → Templates** : dans les modèles **Magic Link** et **Confirm signup**, ajouter le code à 6 chiffres, par exemple
    `<p>Votre code : <b>{{ .Token }}</b></p>` (le code fonctionne aussi sur un autre appareil, contrairement au lien).
-2. **Authentication → URL Configuration** : *Site URL* = adresse de l'appli (ex. `https://<compte>.github.io/<depot>/`), et l'ajouter dans *Redirect URLs*.
+2. **Authentication → URL Configuration** : *Site URL* = adresse de l'appli (ex. `https://astreintes-capv.pages.dev/`), et l'ajouter dans *Redirect URLs*.
 3. **SMTP** : configurer un serveur d'envoi (celui de la collectivité ou un prestataire) avant la mise en service.
 
 ### Mise en ligne
-- **GitHub Pages** : pousser le dépôt, puis *Settings → Pages → Deploy from a branch → main / (root)*.
+- **Cloudflare Pages** : *Workers & Pages → Create → Pages → Connect to Git* → choisir le dépôt, *Framework preset* : None, *Build command* : vide, *Build output directory* : `/`. Chaque push sur `main` redéploie l'appli en une minute environ.
 - **Cloudflare Pages** (alternative, dépôt pouvant rester privé) : *Create project → Connect to Git*, aucune commande de build, dossier de sortie `/`.
 
 ## Phases suivantes
