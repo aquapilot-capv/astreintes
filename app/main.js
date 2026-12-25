@@ -1226,10 +1226,21 @@ function periodeTxt(du, au) {
 async function vueBilanAstreinte(params) {
   if (role() === 'agent') return ($('#vue').innerHTML = '<p>Réservé aux encadrants.</p>');
   const v = params.get('v') ? M.parseLocal(params.get('v')) : vendrediDe(new Date());
-  const as = await api.liste('astreintes', { eq: { semaine_debut: M.ymd(v) } });
-  const inters = as.length ? await api.liste('interventions', { in: { astreinte_id: as.map((a) => a.id) }, order: 'depart' }) : [];
-  // unités proposées : celles visibles ; cochées par défaut : celles que je gère (ou toutes pour la direction)
-  const unites = [...new Set(as.map((a) => a.unite_id))].sort((x, y) => nomU(x).localeCompare(nomU(y), 'fr'));
+  // Les semaines chargées suivent la période choisie (pas seulement la semaine affichée)
+  let as = [], inters = [];
+  const dejaCharge = new Set();
+  const charger = async (du, au) => {
+    const semaines = [];
+    for (let w = M.ajouterJours(vendrediDe(du), -7); w <= vendrediDe(au); w = M.ajouterJours(w, 7)) if (!dejaCharge.has(M.ymd(w))) semaines.push(M.ymd(w));
+    if (!semaines.length) return;
+    const nv = await api.liste('astreintes', { in: { semaine_debut: semaines } });
+    const ni = nv.length ? await api.liste('interventions', { in: { astreinte_id: nv.map((a) => a.id) }, order: 'depart' }) : [];
+    as = as.concat(nv); inters = inters.concat(ni); semaines.forEach((w) => dejaCharge.add(w));
+  };
+  await charger(M.aHeure(v, 12), M.aHeure(M.ajouterJours(v, 7), 12));
+  // unités proposées : celles que je peux voir ; cochées par défaut : celles que je gère (ou toutes pour la direction)
+  const unites = E.ref.unites.filter((u) => u.actif !== false && (estAdmin() || estDirection() || peutGerer(u.id))).map((u) => u.id)
+    .sort((x, y) => nomU(x).localeCompare(nomU(y), 'fr'));
   const parDefaut = (u) => (estAdmin() ? as.some((a) => a.unite_id === u && a.personne_id === E.moi.id) || E.affect.some((f) => f.personne_id === E.moi.id && f.unite_id === u && f.est_encadrant) : peutGerer(u) || estDirection());
   const maintenant = new Date(); maintenant.setSeconds(0, 0);
   const fin = new Date(Math.min(maintenant.getTime(), M.aHeure(M.ajouterJours(v, 7), 12).getTime()));
@@ -1244,7 +1255,7 @@ async function vueBilanAstreinte(params) {
       <div class="ligne">${raccourcis.map(([l], k) => `<button type="button" data-r="${k}">${l}</button>`).join('')}</div>
       <div class="ligne" style="margin-top:10px"><label class="f">Du<input type="datetime-local" id="du" value="${isoLocal(raccourcis[0][1])}"></label>
         <label class="f">Au<input type="datetime-local" id="au" value="${isoLocal(raccourcis[0][2])}"></label></div>
-      <div class="ligne" style="margin-top:10px">${unites.map((u) => `<label class="c"><input type="checkbox" data-u="${u}" ${parDefaut(u) ? 'checked' : ''}> ${pastille(u)} ${esc(nomU(u))}</label>`).join('') || '<span class="mute">Aucune astreinte visible cette semaine.</span>'}</div>
+      <div class="ligne" style="margin-top:10px">${unites.map((u) => `<label class="c"><input type="checkbox" data-u="${u}" ${parDefaut(u) ? 'checked' : ''}> ${pastille(u)}</label>`).join('') || '<span class="mute">Aucune astreinte visible cette semaine.</span>'}</div>
       <div class="ligne" style="margin-top:6px"><label class="c"><input type="checkbox" id="o-motif" checked> Détail (type, lieu, compte rendu)</label>
         <label class="c"><input type="checkbox" id="o-repos" checked> Repos compensateurs</label></div></section>
     <section class="carte"><label class="f">Destinataires<input id="dest" autocomplete="off"></label>
@@ -1257,8 +1268,10 @@ async function vueBilanAstreinte(params) {
   const nomType = (tid) => E.ref.types_intervention.find((t) => t.id === tid)?.libelle;
   const nomSite = (i) => libSite(E.ref.sites.find((x) => x.id === i.site_id)) || i.site_libre;
   const nomCommune = (cid) => E.ref.communes.find((c) => c.id === cid)?.nom;
-  const generer = () => {
+  const generer = async () => {
     const du = new Date($('#du').value), au = new Date($('#au').value);
+    if (isNaN(du) || isNaN(au) || au <= du) { $('#texte').value = 'Choisissez une période valide (la fin doit être après le début).'; return; }
+    try { await charger(du, au); } catch (e) { toast(e.message, true); return; }
     const us = [...document.querySelectorAll('[data-u]')].filter((x) => x.checked).map((x) => Number(x.dataset.u));
     const asSel = as.filter((a) => us.includes(a.unite_id));
     const prenoms = new Map();
